@@ -1,0 +1,250 @@
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import type {
+  Client,
+  LoginResponse,
+  PaginatedResponse,
+  PhotoTag,
+  RemoteServiceLog,
+  RemoteServicePhoto,
+  UpsertServiceLogPayload,
+  User,
+} from '../types';
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  updateTokens,
+} from './authStorage';
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1';
+
+type AuthExpiredListener = () => void;
+const authExpiredListeners = new Set<AuthExpiredListener>();
+
+export function onAuthExpired(listener: AuthExpiredListener): () => void {
+  authExpiredListeners.add(listener);
+  return () => {
+    authExpiredListeners.delete(listener);
+  };
+}
+
+function notifyAuthExpired(): void {
+  clearSession();
+  authExpiredListeners.forEach((listener) => listener());
+}
+
+export const api = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 30000,
+});
+
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+// Adjuntar JWT Access Token en cada petición
+api.interceptors.request.use((config) => {
+  const token = getAccessToken();
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Evitar carreras de refresh cuando hay múltiples peticiones concurrentes con 401
+let refreshPromise: Promise<string> | null = null;
+
+async function refreshAccessToken(): Promise<string> {
+  const refresh = getRefreshToken();
+  if (!refresh) {
+    throw new Error('No hay refresh token disponible.');
+  }
+  const response = await axios.post<{ access: string; refresh?: string }>(
+    `${API_BASE_URL}/auth/refresh/`,
+    { refresh },
+    { timeout: 15000 }
+  );
+  const { access, refresh: rotatedRefresh } = response.data;
+  updateTokens(access, rotatedRefresh);
+  return access;
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
+
+    // Nunca cerrar sesión ante errores de red / offline (sin response HTTP)
+    if (!error.response || !originalRequest) {
+      return Promise.reject(error);
+    }
+
+    const isAuthEndpoint =
+      originalRequest.url?.includes('/auth/login/') ||
+      originalRequest.url?.includes('/auth/refresh/');
+
+    if (error.response.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
+      originalRequest._retry = true;
+      try {
+        if (!refreshPromise) {
+          refreshPromise = refreshAccessToken().finally(() => {
+            refreshPromise = null;
+          });
+        }
+        const newAccessToken = await refreshPromise;
+        if (originalRequest.headers) {
+          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+        }
+        return api(originalRequest);
+      } catch (refreshError) {
+        // Solo expirar la sesión si el backend rechazó el refresh token (no por caída de red)
+        if (axios.isAxiosError(refreshError) && refreshError.response) {
+          notifyAuthExpired();
+        }
+        return Promise.reject(refreshError);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+export function extractApiError(error: unknown, fallback = 'Ocurrió un error inesperado.'): string {
+  if (axios.isAxiosError(error)) {
+    if (!error.response) {
+      return 'Sin conexión con el servidor. Verifica tu red.';
+    }
+    const data = error.response.data as Record<string, unknown> | string | undefined;
+    if (typeof data === 'string' && data.trim()) {
+      return data;
+    }
+    if (data && typeof data === 'object') {
+      if (typeof data.detail === 'string') {
+        return data.detail;
+      }
+      const firstEntry = Object.entries(data)[0];
+      if (firstEntry) {
+        const [field, value] = firstEntry;
+        if (Array.isArray(value) && value.length > 0) {
+          return `${field}: ${String(value[0])}`;
+        }
+        if (typeof value === 'string') {
+          return `${field}: ${value}`;
+        }
+      }
+    }
+    return `Error del servidor (HTTP ${error.response.status}).`;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
+// --- Auth ---
+
+export async function loginRequest(username: string, password: string): Promise<LoginResponse> {
+  const { data } = await api.post<LoginResponse>('/auth/login/', { username, password });
+  return data;
+}
+
+export async function fetchMe(): Promise<User> {
+  const { data } = await api.get<User>('/auth/me/');
+  return data;
+}
+
+// --- Clients ---
+
+export async function fetchAllClients(): Promise<Client[]> {
+  const clients: Client[] = [];
+  let page = 1;
+  let hasNext = true;
+
+  while (hasNext && page <= 50) {
+    const { data } = await api.get<PaginatedResponse<Client>>('/clients/', {
+      params: { page },
+    });
+    clients.push(...data.results);
+    hasNext = Boolean(data.next);
+    page += 1;
+  }
+
+  return clients;
+}
+
+// --- Service Logs ---
+
+export async function fetchServiceLogs(page = 1): Promise<PaginatedResponse<RemoteServiceLog>> {
+  const { data } = await api.get<PaginatedResponse<RemoteServiceLog>>('/service-logs/', {
+    params: { page },
+  });
+  return data;
+}
+
+export async function fetchServiceLogById(id: string): Promise<RemoteServiceLog> {
+  const { data } = await api.get<RemoteServiceLog>(`/service-logs/${id}/`);
+  return data;
+}
+
+export async function upsertServiceLog(
+  payload: UpsertServiceLogPayload
+): Promise<RemoteServiceLog> {
+  const { data } = await api.put<RemoteServiceLog>(`/service-logs/${payload.id}/`, payload);
+  return data;
+}
+
+export async function uploadServicePhoto(
+  serviceLogId: string,
+  photo: { id: string; blob: Blob; tag: PhotoTag; caption: string }
+): Promise<RemoteServicePhoto> {
+  const formData = new FormData();
+  formData.append('id', photo.id);
+  const ext = photo.blob.type === 'image/png' ? 'png' : 'jpg';
+  formData.append('image', photo.blob, `photo_${photo.id}.${ext}`);
+  formData.append('tag', photo.tag);
+  formData.append('caption', photo.caption || '');
+
+  const { data } = await api.post<RemoteServicePhoto>(
+    `/service-logs/${serviceLogId}/upload-photo/`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 45000,
+    }
+  );
+  return data;
+}
+
+export async function uploadServiceSignature(
+  serviceLogId: string,
+  signatureBlob: Blob,
+  signedByName: string
+): Promise<RemoteServiceLog> {
+  const formData = new FormData();
+  formData.append('signature_image', signatureBlob, `signature_${serviceLogId}.png`);
+  formData.append('signed_by_name', signedByName.trim());
+
+  const { data } = await api.post<RemoteServiceLog>(
+    `/service-logs/${serviceLogId}/upload-signature/`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
+    }
+  );
+  return data;
+}
+
+// --- Reports ---
+
+export async function downloadServiceLogPdf(serviceLogId: string): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/service-logs/${serviceLogId}/pdf/`, {
+    responseType: 'blob',
+    timeout: 60000,
+  });
+  return data;
+}
+
+export async function notifyServiceLog(serviceLogId: string, email?: string): Promise<void> {
+  await api.post(`/reports/service-logs/${serviceLogId}/notify/`, email ? { email } : {});
+}

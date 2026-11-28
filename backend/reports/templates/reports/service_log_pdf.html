@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Acta de Servicio #{{ log.correlative|stringformat:"04d" }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 1.4cm 1.4cm 1.8cm 1.4cm;
+      @bottom-left {
+        content: "{{ org.name|escapejs }} · Acta de Servicio #{{ log.correlative|stringformat:'04d' }}";
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 8px;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Página " counter(page) " de " counter(pages);
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 8px;
+        color: #64748b;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+      font-size: 10px;
+      line-height: 1.45;
+      color: #1e293b;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* Encabezado */
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2.5px solid #0f172a;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+    }
+
+    .org-block {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      max-width: 62%;
+    }
+
+    .org-logo {
+      max-width: 72px;
+      max-height: 56px;
+      object-fit: contain;
+      border-radius: 4px;
+    }
+
+    .org-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 3px 0;
+      line-height: 1.2;
+    }
+
+    .org-meta {
+      font-size: 8.5px;
+      color: #475569;
+      line-height: 1.4;
+    }
+
+    .folio-box {
+      text-align: right;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 8px 12px;
+      min-width: 175px;
+    }
+
+    .folio-label {
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #64748b;
+      margin-bottom: 2px;
+    }
+
+    .folio-number {
+      font-size: 16px;
+      font-weight: 700;
+      color: #0369a1;
+      margin-bottom: 4px;
+    }
+
+    .folio-dates {
+      font-size: 8.5px;
+      color: #334155;
+      line-height: 1.4;
+    }
+
+    .badges-row {
+      margin-top: 6px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 5px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .badge-type {
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+
+    .badge-status {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+
+    .badge-status-signed,
+    .badge-status-closed {
+      background: #dcfce7;
+      color: #166534;
+      border: 1px solid #bbf7d0;
+    }
+
+    /* Secciones */
+    .section {
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #0f172a;
+      background: #f1f5f9;
+      border-left: 3.5px solid #0284c7;
+      padding: 5px 9px;
+      margin: 0 0 7px 0;
+    }
+
+    /* Tablas de información */
+    table.info-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.info-table th,
+    table.info-table td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 8px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    table.info-table th {
+      background: #f8fafc;
+      color: #475569;
+      font-weight: 700;
+      font-size: 9px;
+      width: 18%;
+    }
+
+    table.info-table td {
+      color: #0f172a;
+      font-size: 9.5px;
+      width: 32%;
+    }
+
+    /* Checklist */
+    table.checklist-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.checklist-table th,
+    table.checklist-table td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 8px;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    table.checklist-table thead th {
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 8.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    table.checklist-table tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    .check-idx {
+      width: 7%;
+      text-align: center !important;
+      color: #64748b;
+      font-size: 9px;
+    }
+
+    .check-status-col {
+      width: 18%;
+      text-align: center !important;
+      font-weight: 700;
+      font-size: 9.5px;
+    }
+
+    .status-pass {
+      color: #15803d;
+      background: #dcfce7;
+      border: 1px solid #bbf7d0;
+      border-radius: 4px;
+      padding: 2px 7px;
+      display: inline-block;
+    }
+
+    .status-fail {
+      color: #b91c1c;
+      background: #fee2e2;
+      border: 1px solid #fecaca;
+      border-radius: 4px;
+      padding: 2px 7px;
+      display: inline-block;
+    }
+
+    /* Paneles de texto */
+    .text-panel {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      background: #ffffff;
+      padding: 8px 10px;
+      font-size: 9.5px;
+      color: #1e293b;
+      min-height: 36px;
+    }
+
+    /* Cuadrícula de evidencias */
+    .photos-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .photo-card {
+      width: 31.8%;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #f8fafc;
+      break-inside: avoid;
+    }
+
+    .photo-img-wrap {
+      background: #e2e8f0;
+      height: 128px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .photo-img-wrap img {
+      width: 100%;
+      height: 128px;
+      object-fit: cover;
+    }
+
+    .photo-meta {
+      padding: 6px 8px;
+      font-size: 8.5px;
+    }
+
+    .photo-tag {
+      display: inline-block;
+      padding: 1.5px 6px;
+      border-radius: 4px;
+      font-size: 8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+
+    .photo-tag-before {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .photo-tag-after {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .photo-tag-evidence {
+      background: #e0f2fe;
+      color: #075985;
+    }
+
+    .photo-caption {
+      color: #334155;
+      margin-top: 2px;
+      word-wrap: break-word;
+    }
+
+    /* Pie de acta / Firmas */
+    .signatures-section {
+      margin-top: 16px;
+      break-inside: avoid;
+    }
+
+    .signatures-grid {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .signature-card {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px 12px;
+      text-align: center;
+      background: #ffffff;
+    }
+
+    .signature-canvas-area {
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 6px;
+    }
+
+    .signature-canvas-area img {
+      max-width: 100%;
+      max-height: 74px;
+      object-fit: contain;
+    }
+
+    .signature-placeholder {
+      color: #94a3b8;
+      font-style: italic;
+      font-size: 9px;
+    }
+
+    .signature-line {
+      border-top: 1px solid #64748b;
+      padding-top: 5px;
+      margin-top: 4px;
+    }
+
+    .signature-name {
+      font-size: 10px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .signature-role {
+      font-size: 8.5px;
+      color: #64748b;
+      margin-top: 1px;
+    }
+
+    .legal-note {
+      margin-top: 10px;
+      font-size: 8px;
+      color: #64748b;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <!-- Encabezado -->
+  <header class="doc-header">
+    <div class="org-block">
+      {% if org_logo_uri %}
+        <img src="{{ org_logo_uri }}" alt="Logo {{ org.name }}" class="org-logo" />
+      {% endif %}
+      <div>
+        <h1 class="org-name">{{ org.name }}</h1>
+        <div class="org-meta">
+          {% if org.tax_id %}<div><strong>RFC / NIF:</strong> {{ org.tax_id }}</div>{% endif %}
+          {% if org.address %}<div>{{ org.address }}</div>{% endif %}
+          <div>
+            {% if org.phone %}Tel: {{ org.phone }}{% endif %}
+            {% if org.phone and org.email %} &middot; {% endif %}
+            {% if org.email %}{{ org.email }}{% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="folio-box">
+      <div class="folio-label">Acta de Servicio Técnico</div>
+      <div class="folio-number">Folio #{{ log.correlative|stringformat:"04d" }}</div>
+      <div class="folio-dates">
+        <div><strong>Inicio:</strong> {{ log.started_at|date:"d/m/Y H:i" }}</div>
+        {% if log.finished_at %}
+          <div><strong>Fin:</strong> {{ log.finished_at|date:"d/m/Y H:i" }}</div>
+        {% endif %}
+      </div>
+      <div class="badges-row">
+        <span class="badge badge-type">{{ log.get_service_type_display }}</span>
+        <span class="badge badge-status badge-status-{{ log.status|lower }}">{{ log.get_status_display }}</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Datos del Cliente y Visita -->
+  <section class="section">
+    <h2 class="section-title">Datos del Cliente y Atención</h2>
+    <table class="info-table">
+      <tr>
+        <th>Cliente</th>
+        <td><strong>{{ client.name }}</strong></td>
+        <th>Contacto</th>
+        <td>{{ client.contact_name|default:"—" }}</td>
+      </tr>
+      <tr>
+        <th>Correo</th>
+        <td>{{ client.contact_email|default:"—" }}</td>
+        <th>Teléfono</th>
+        <td>{{ client.phone|default:"—" }}</td>
+      </tr>
+      <tr>
+        <th>Dirección</th>
+        <td>{{ client.address|default:"—" }}</td>
+        <th>Técnico</th>
+        <td>{{ technician_name }}</td>
+      </tr>
+    </table>
+  </section>
+
+  <!-- Detalles del Equipo Atendido -->
+  {% if equipment_rows %}
+  <section class="section">
+    <h2 class="section-title">Detalles del Equipo Atendido</h2>
+    <table class="info-table">
+      {% for pair in equipment_rows %}
+      <tr>
+        <th>{{ pair.0.label }}</th>
+        <td>{{ pair.0.value }}</td>
+        {% if pair.1 %}
+          <th>{{ pair.1.label }}</th>
+          <td>{{ pair.1.value }}</td>
+        {% else %}
+          <th></th>
+          <td></td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+  {% endif %}
+
+  <!-- Checklist de Verificación -->
+  {% if log.checklist %}
+  <section class="section">
+    <h2 class="section-title">Checklist de Verificación ({{ log.get_service_type_display }})</h2>
+    <table class="checklist-table">
+      <thead>
+        <tr>
+          <th class="check-idx">#</th>
+          <th>Punto de verificación</th>
+          <th class="check-status-col">Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in log.checklist %}
+        <tr>
+          <td class="check-idx">{{ forloop.counter }}</td>
+          <td>{{ item.label }}</td>
+          <td class="check-status-col">
+            {% if item.checked %}
+              <span class="status-pass">&#10004; Verificado</span>
+            {% else %}
+              <span class="status-fail">&#10008; Pendiente</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  <!-- Diagnóstico / Hallazgos -->
+  <section class="section">
+    <h2 class="section-title">Diagnóstico y Hallazgos</h2>
+    <div class="text-panel">{{ log.findings|linebreaksbr }}</div>
+  </section>
+
+  <!-- Trabajo Realizado -->
+  {% if log.work_done %}
+  <section class="section">
+    <h2 class="section-title">Trabajo Realizado</h2>
+    <div class="text-panel">{{ log.work_done|linebreaksbr }}</div>
+  </section>
+  {% endif %}
+
+  <!-- Evidencia Fotográfica -->
+  {% if photo_items %}
+  <section class="section">
+    <h2 class="section-title">Evidencia Fotográfica ({{ photo_items|length }})</h2>
+    <div class="photos-grid">
+      {% for item in photo_items %}
+      <div class="photo-card">
+        <div class="photo-img-wrap">
+          <img src="{{ item.uri }}" alt="{{ item.tag_label }}" />
+        </div>
+        <div class="photo-meta">
+          <span class="photo-tag photo-tag-{{ item.tag|lower }}">{{ item.tag_label }}</span>
+          {% if item.caption %}
+            <div class="photo-caption">{{ item.caption }}</div>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Pie de Acta y Firmas -->
+  <section class="signatures-section">
+    <h2 class="section-title">Conformidad y Cierre de Acta</h2>
+    <div class="signatures-grid">
+      <div class="signature-card">
+        <div class="signature-canvas-area">
+          <span class="signature-placeholder">Servicio ejecutado en sitio</span>
+        </div>
+        <div class="signature-line">
+          <div class="signature-name">{{ technician_name }}</div>
+          <div class="signature-role">Técnico Responsable &middot; {{ org.name }}</div>
+        </div>
+      </div>
+
+      <div class="signature-card">
+        <div class="signature-canvas-area">
+          {% if signature_uri %}
+            <img src="{{ signature_uri }}" alt="Firma de conformidad del cliente" />
+          {% else %}
+            <span class="signature-placeholder">Sin firma registrada</span>
+          {% endif %}
+        </div>
+        <div class="signature-line">
+          <div class="signature-name">{{ log.signed_by_name|default:"Pendiente de firma" }}</div>
+          <div class="signature-role">Conformidad del Cliente &middot; {{ client.name }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="legal-note">
+      Documento generado electrónicamente el {{ generated_at|date:"d/m/Y H:i" }} &middot; ID de registro: {{ log.id }}
+    </div>
+  </section>
+</body>
+</html>

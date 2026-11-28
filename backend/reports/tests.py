@@ -1,0 +1,173 @@
+import io
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from django.conf import settings
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django.utils import timezone
+from PIL import Image
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from logs.models import Client, Organization, ServiceLog, ServicePhoto, User
+from reports.tasks import process_closed_service_log
+
+
+def make_test_image(name="evidence.png", color=(15, 118, 110)):
+    buf = io.BytesIO()
+    img = Image.new("RGB", (80, 60), color=color)
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return SimpleUploadedFile(name, buf.read(), content_type="image/png")
+
+
+@override_settings(
+    MEDIA_ROOT="/tmp/bitacora_reports_test_media",
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+)
+class ReportsModuleTests(APITestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Servicios Industriales Demo S.A.",
+            tax_id="SID250101XYZ",
+            phone="+52 55 1234 5678",
+            email="contacto@servicios.demo",
+            address="Av. Insurgentes Sur 500, CDMX",
+            logo=make_test_image("logo.png", color=(2, 132, 199)),
+            webhook_url="https://erp.example.com/webhooks/bitacoras",
+        )
+        self.other_org = Organization.objects.create(name="Otra Org")
+
+        self.tech = User.objects.create_user(
+            username="tech_reports",
+            password="password123",
+            first_name="Carlos",
+            last_name="Ramírez",
+            organization=self.org,
+            role=User.Role.TECHNICIAN,
+        )
+        self.other_tech = User.objects.create_user(
+            username="other_tech",
+            password="password123",
+            organization=self.other_org,
+            role=User.Role.TECHNICIAN,
+        )
+
+        self.client_obj = Client.objects.create(
+            organization=self.org,
+            name="Planta Norte S.A.",
+            contact_name="Ing. Elena Torres",
+            contact_email="elena@plantanorte.demo",
+            phone="+52 55 9999 0000",
+            address="Parque Industrial Vallejo, Nave 3",
+        )
+
+        self.log = ServiceLog.objects.create(
+            organization=self.org,
+            client=self.client_obj,
+            technician=self.tech,
+            service_type=ServiceLog.ServiceType.PREVENTIVE,
+            equipment_info={
+                "brand": "Carrier",
+                "model": "AquaSnap 30RB",
+                "serial": "CR-2026-9981",
+                "location": "Azotea Edificio B",
+            },
+            checklist=[
+                {"label": "Revisión de presiones de refrigerante", "checked": True},
+                {"label": "Limpieza de serpentín condensador", "checked": True},
+                {"label": "Reemplazo de filtro deshidratador", "checked": False},
+            ],
+            findings="Condensador con obstrucción parcial por polvo.",
+            work_done="Lavado químico de serpentín y verificación de amperajes.",
+            status=ServiceLog.Status.SIGNED,
+            started_at=timezone.now(),
+            finished_at=timezone.now(),
+            signature_image=make_test_image("sig.png", color=(15, 23, 42)),
+            signed_by_name="Ing. Elena Torres",
+        )
+
+        ServicePhoto.objects.create(
+            service_log=self.log,
+            image=make_test_image("before.png", color=(217, 119, 6)),
+            tag=ServicePhoto.Tag.BEFORE,
+            caption="Estado inicial del serpentín",
+        )
+        ServicePhoto.objects.create(
+            service_log=self.log,
+            image=make_test_image("after.png", color=(22, 163, 74)),
+            tag=ServicePhoto.Tag.AFTER,
+            caption="Equipo limpio y operando",
+        )
+
+    def authenticate(self, username):
+        resp = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": username, "password": "password123"},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {resp.data['access']}")
+
+    def test_service_log_pdf_endpoint_returns_valid_pdf_and_enforces_tenant(self):
+        # Sin autenticación -> 401
+        unauth = self.client.get(f"/api/v1/service-logs/{self.log.id}/pdf/")
+        self.assertEqual(unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Otra organización -> 404
+        self.authenticate("other_tech")
+        cross_tenant = self.client.get(f"/api/v1/service-logs/{self.log.id}/pdf/")
+        self.assertEqual(cross_tenant.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Organización dueña -> 200 PDF válido
+        self.authenticate("tech_reports")
+        resp = self.client.get(f"/api/v1/service-logs/{self.log.id}/pdf/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertTrue(resp.content.startswith(b"%PDF-"))
+        self.assertIn("bitacora_0001.pdf", resp["Content-Disposition"])
+
+    @patch("reports.tasks.requests.post")
+    def test_process_closed_service_log_generates_pdf_sends_email_and_calls_webhook(
+        self, mock_post
+    ):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.raise_for_status.return_value = None
+        mock_post.return_value = mock_response
+
+        result = process_closed_service_log(str(self.log.id))
+
+        self.assertTrue(result["email_sent"])
+        self.assertEqual(result["email_to"], "elena@plantanorte.demo")
+        self.assertTrue(result["webhook_dispatched"])
+        self.assertEqual(result["webhook_status_code"], 200)
+
+        # Verifica que el PDF se guardó en disco
+        saved_pdf = Path(settings.MEDIA_ROOT) / result["pdf_path"]
+        self.assertTrue(saved_pdf.exists())
+        self.assertTrue(saved_pdf.read_bytes().startswith(b"%PDF-"))
+
+        # Verifica correo enviado con adjunto PDF
+        self.assertEqual(len(mail.outbox), 1)
+        sent_email = mail.outbox[0]
+        self.assertEqual(sent_email.to, ["elena@plantanorte.demo"])
+        self.assertIn("#0001", sent_email.subject)
+        self.assertEqual(len(sent_email.attachments), 1)
+        att_name, att_content, att_mime = sent_email.attachments[0]
+        self.assertEqual(att_name, "bitacora_0001.pdf")
+        self.assertEqual(att_mime, "application/pdf")
+        self.assertTrue(att_content.startswith(b"%PDF-"))
+
+        # Verifica llamada al webhook con payload JSON
+        mock_post.assert_called_once()
+        call_args, call_kwargs = mock_post.call_args
+        self.assertEqual(call_args[0], "https://erp.example.com/webhooks/bitacoras")
+        payload = call_kwargs["json"]
+        self.assertEqual(payload["event"], "service_log.closed")
+        self.assertEqual(payload["service_log_id"], str(self.log.id))
+        self.assertEqual(payload["correlative"], 1)
+        self.assertEqual(payload["client"]["name"], "Planta Norte S.A.")
+        self.assertEqual(payload["photos_count"], 2)

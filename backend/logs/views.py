@@ -1,0 +1,269 @@
+import logging
+import uuid
+
+from django.db import transaction
+from django.http import HttpResponse
+from django.utils import timezone
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from reports.tasks import process_closed_service_log, render_service_log_pdf
+
+from .models import Client, ServiceLog, ServicePhoto
+from .permissions import HasOrganization
+from .serializers import (
+    ClientSerializer,
+    ServiceLogSerializer,
+    ServicePhotoSerializer,
+    SignatureUploadSerializer,
+)
+
+logger = logging.getLogger(__name__)
+MAX_PHOTOS_PER_LOG = 3
+
+
+def _enqueue_closed_service_log(service_log_id: uuid.UUID) -> None:
+    """Encola la tarea Celery tras confirmar la transacción sin bloquear la respuesta si Redis falla."""
+    log_id_str = str(service_log_id)
+
+    def _dispatch():
+        try:
+            process_closed_service_log.delay(log_id_str)
+        except Exception:
+            logger.warning(
+                "No se pudo encolar process_closed_service_log para %s",
+                log_id_str,
+                exc_info=True,
+            )
+
+    transaction.on_commit(_dispatch)
+
+
+class ClientViewSet(viewsets.ModelViewSet):
+    serializer_class = ClientSerializer
+    permission_classes = [IsAuthenticated, HasOrganization]
+    search_fields = ["name", "contact_name", "contact_email", "phone"]
+    ordering_fields = ["name", "created_at"]
+
+    def get_queryset(self):
+        return Client.objects.filter(organization=self.request.user.organization)
+
+    def perform_create(self, serializer):
+        serializer.save(organization=self.request.user.organization)
+
+
+class ServiceLogViewSet(viewsets.ModelViewSet):
+    serializer_class = ServiceLogSerializer
+    permission_classes = [IsAuthenticated, HasOrganization]
+    search_fields = ["findings", "work_done", "signed_by_name", "client__name"]
+    ordering_fields = ["started_at", "correlative", "synced_at", "status"]
+
+    def get_queryset(self):
+        qs = (
+            ServiceLog.objects.filter(organization=self.request.user.organization)
+            .select_related("client", "technician", "organization")
+            .prefetch_related("photos")
+        )
+        status_param = self.request.query_params.get("status")
+        if status_param:
+            qs = qs.filter(status=status_param)
+        client_param = self.request.query_params.get("client")
+        if client_param:
+            qs = qs.filter(client_id=client_param)
+        service_type_param = self.request.query_params.get("service_type")
+        if service_type_param:
+            qs = qs.filter(service_type=service_type_param)
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        """
+        POST idempotente para soporte offline-first:
+        - Si el cliente envía un `id` (UUID) que ya existe en su organización,
+          actualiza el registro y responde 200 OK sin colisión.
+        - Si el UUID pertenece a otra organización, responde 409 Conflict.
+        - Si no existe, lo crea con ese UUID y responde 201 Created.
+        """
+        raw_id = request.data.get("id")
+        if raw_id:
+            try:
+                parsed_id = uuid.UUID(str(raw_id))
+            except (ValueError, TypeError):
+                return Response(
+                    {"id": ["Debe ser un UUID válido."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            existing = ServiceLog.objects.filter(pk=parsed_id).first()
+            if existing is not None:
+                if existing.organization_id != request.user.organization_id:
+                    return Response(
+                        {"detail": "El UUID proporcionado ya está en uso."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                serializer = self.get_serializer(
+                    existing, data=request.data, partial=False
+                )
+                serializer.is_valid(raise_exception=True)
+                serializer.save()
+                return Response(serializer.data, status=status.HTTP_200_OK)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(
+            organization=request.user.organization,
+            technician=request.user,
+        )
+        headers = self.get_success_headers(serializer.data)
+        return Response(
+            serializer.data, status=status.HTTP_201_CREATED, headers=headers
+        )
+
+    def update(self, request, *args, **kwargs):
+        """
+        PUT idempotente (upsert) para soporte offline-first:
+        - Si el UUID de la URL no existe aún (y no es PATCH), lo crea con ese UUID.
+        - Si existe en la organización del usuario, lo actualiza normalmente.
+        """
+        partial = kwargs.pop("partial", False)
+        pk = kwargs.get(self.lookup_url_kwarg or self.lookup_field)
+
+        if not partial and pk:
+            try:
+                parsed_id = uuid.UUID(str(pk))
+            except (ValueError, TypeError):
+                return Response(
+                    {"detail": "UUID inválido."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            existing = ServiceLog.objects.filter(pk=parsed_id).first()
+            if existing is None:
+                data = request.data.copy()
+                data["id"] = str(parsed_id)
+                serializer = self.get_serializer(data=data)
+                serializer.is_valid(raise_exception=True)
+                serializer.save(
+                    id=parsed_id,
+                    organization=request.user.organization,
+                    technician=request.user,
+                )
+                return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+        instance = self.get_object()
+        previous_status = instance.status
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+        if (
+            previous_status != ServiceLog.Status.CLOSED
+            and updated.status == ServiceLog.Status.CLOSED
+        ):
+            _enqueue_closed_service_log(updated.id)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"], url_path="pdf")
+    def pdf(self, request, pk=None):
+        """
+        GET /api/v1/service-logs/{id}/pdf/
+        Genera y devuelve el Acta de Servicio en formato PDF (inline o attachment).
+        """
+        service_log = self.get_object()
+        pdf_bytes = render_service_log_pdf(
+            service_log, base_url=request.build_absolute_uri("/")
+        )
+        disposition = (
+            "attachment"
+            if request.query_params.get("download") in ("1", "true", "yes")
+            else "inline"
+        )
+        filename = f"bitacora_{service_log.correlative:04d}.pdf"
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="upload-photo",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def upload_photo(self, request, pk=None):
+        """
+        Sube una foto de evidencia (máx. 3 por bitácora).
+        Acepta `id` (UUID) del cliente de forma idempotente.
+        """
+        service_log = self.get_object()
+        raw_id = request.data.get("id")
+
+        if raw_id:
+            try:
+                parsed_id = uuid.UUID(str(raw_id))
+            except (ValueError, TypeError):
+                return Response(
+                    {"id": ["Debe ser un UUID válido."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            existing_photo = ServicePhoto.objects.filter(pk=parsed_id).first()
+            if existing_photo is not None:
+                if existing_photo.service_log_id != service_log.id:
+                    return Response(
+                        {"detail": "El UUID de fotografía ya está en uso."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                serializer = ServicePhotoSerializer(
+                    existing_photo,
+                    data=request.data,
+                    partial=True,
+                    context={"request": request},
+                )
+                serializer.is_valid(raise_exception=True)
+                serializer.save()
+                return Response(serializer.data, status=status.HTTP_200_OK)
+
+        if service_log.photos.count() >= MAX_PHOTOS_PER_LOG:
+            return Response(
+                {
+                    "detail": f"Se alcanzó el límite máximo de {MAX_PHOTOS_PER_LOG} fotografías por bitácora."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = ServicePhotoSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save(service_log=service_log)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="upload-signature",
+        parser_classes=[MultiPartParser, FormParser, JSONParser],
+    )
+    def upload_signature(self, request, pk=None):
+        """
+        Recibe la firma táctil del cliente (archivo multipart o Data URI base64)
+        junto con `signed_by_name`, y actualiza el estado de la bitácora a SIGNED.
+        """
+        service_log = self.get_object()
+        serializer = SignatureUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        service_log.signature_image = serializer.validated_data["signature_image"]
+        service_log.signed_by_name = serializer.validated_data["signed_by_name"]
+        if service_log.status != ServiceLog.Status.CLOSED:
+            service_log.status = ServiceLog.Status.SIGNED
+        if service_log.finished_at is None:
+            service_log.finished_at = timezone.now()
+        service_log.save(
+            update_fields=["signature_image", "signed_by_name", "status", "finished_at"]
+        )
+        _enqueue_closed_service_log(service_log.id)
+
+        output = self.get_serializer(service_log)
+        return Response(output.data, status=status.HTTP_200_OK)
