@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
+          id: '/',
           name: 'Bitácora de Servicio en Sitio',
           short_name: 'Bitácora PWA',
           description:
@@ -44,10 +45,22 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/admin\//, /^\/media\//, /^\/static\//],
           runtimeCaching: [
+            {
+              // Las llamadas a la API siempre van a red; la persistencia offline vive en Dexie/IndexedDB
+              urlPattern: /^https?:\/\/[^/]+\/api\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https?:\/\/[^/]+\/admin\/.*/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /\/media\/.*/i,
               handler: 'CacheFirst',
@@ -58,7 +71,7 @@ export default defineConfig(({ mode }) => {
                   maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -76,10 +89,17 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: proxyTarget,
           changeOrigin: true,
+          xfwd: true,
         },
         '/media': {
           target: proxyTarget,
           changeOrigin: true,
+          xfwd: true,
+        },
+        '/admin': {
+          target: proxyTarget,
+          changeOrigin: true,
+          xfwd: true,
         },
       },
     },

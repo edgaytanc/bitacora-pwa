@@ -4,6 +4,7 @@ import uuid
 from django.db import transaction
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -12,10 +13,17 @@ from rest_framework.response import Response
 
 from reports.tasks import process_closed_service_log, render_service_log_pdf
 
-from .models import Client, ServiceLog, ServicePhoto
-from .permissions import HasOrganization
+from .models import Client, ServiceLog, ServicePhoto, User
+from .permissions import (
+    HasOrganization,
+    IsAdminOrOwnerTechnician,
+    IsOrganizationAdmin,
+    IsOrganizationAdminOrReadOnly,
+    is_org_admin,
+)
 from .serializers import (
     ClientSerializer,
+    OrganizationUserSerializer,
     ServiceLogSerializer,
     ServicePhotoSerializer,
     SignatureUploadSerializer,
@@ -42,48 +50,109 @@ def _enqueue_closed_service_log(service_log_id: uuid.UUID) -> None:
     transaction.on_commit(_dispatch)
 
 
+def _parse_optional_uuid(raw_value: str | None) -> uuid.UUID | None:
+    if not raw_value:
+        return None
+    try:
+        return uuid.UUID(str(raw_value))
+    except (ValueError, TypeError):
+        return None
+
+
 class ClientViewSet(viewsets.ModelViewSet):
     serializer_class = ClientSerializer
-    permission_classes = [IsAuthenticated, HasOrganization]
-    search_fields = ["name", "contact_name", "contact_email", "phone"]
-    ordering_fields = ["name", "created_at"]
+    permission_classes = [
+        IsAuthenticated,
+        HasOrganization,
+        IsOrganizationAdminOrReadOnly,
+    ]
+    search_fields = ["name", "contact_name", "contact_email", "phone", "address"]
+    ordering_fields = ["name", "created_at", "is_active"]
 
     def get_queryset(self):
-        return Client.objects.filter(organization=self.request.user.organization)
+        qs = Client.objects.filter(organization=self.request.user.organization)
+        if not is_org_admin(self.request.user):
+            return qs.filter(is_active=True)
+
+        is_active_param = self.request.query_params.get("is_active")
+        if is_active_param is not None:
+            normalized = is_active_param.strip().lower()
+            if normalized in ("true", "1", "yes"):
+                qs = qs.filter(is_active=True)
+            elif normalized in ("false", "0", "no"):
+                qs = qs.filter(is_active=False)
+        return qs
 
     def perform_create(self, serializer):
         serializer.save(organization=self.request.user.organization)
 
 
+class OrganizationTechnicianViewSet(viewsets.ReadOnlyModelViewSet):
+    """Lista los usuarios/técnicos de la organización (uso exclusivo de ADMIN para filtros y reportes)."""
+
+    serializer_class = OrganizationUserSerializer
+    permission_classes = [IsAuthenticated, HasOrganization, IsOrganizationAdmin]
+    pagination_class = None
+
+    def get_queryset(self):
+        return User.objects.filter(
+            organization=self.request.user.organization
+        ).order_by("first_name", "last_name", "username")
+
+
 class ServiceLogViewSet(viewsets.ModelViewSet):
     serializer_class = ServiceLogSerializer
-    permission_classes = [IsAuthenticated, HasOrganization]
+    permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrOwnerTechnician]
     search_fields = ["findings", "work_done", "signed_by_name", "client__name"]
     ordering_fields = ["started_at", "correlative", "synced_at", "status"]
 
     def get_queryset(self):
+        user = self.request.user
         qs = (
-            ServiceLog.objects.filter(organization=self.request.user.organization)
+            ServiceLog.objects.filter(organization=user.organization)
             .select_related("client", "technician", "organization")
             .prefetch_related("photos")
         )
+
+        # TECHNICIAN solo ve sus propias bitácoras; ADMIN ve todas las de su organización
+        if not is_org_admin(user):
+            qs = qs.filter(technician=user)
+        else:
+            technician_param = _parse_optional_uuid(
+                self.request.query_params.get("technician")
+            )
+            if technician_param:
+                qs = qs.filter(technician_id=technician_param)
+
         status_param = self.request.query_params.get("status")
         if status_param:
             qs = qs.filter(status=status_param)
-        client_param = self.request.query_params.get("client")
+
+        client_param = _parse_optional_uuid(self.request.query_params.get("client"))
         if client_param:
             qs = qs.filter(client_id=client_param)
+
         service_type_param = self.request.query_params.get("service_type")
         if service_type_param:
             qs = qs.filter(service_type=service_type_param)
+
+        date_from = parse_date(self.request.query_params.get("date_from") or "")
+        if date_from:
+            qs = qs.filter(started_at__date__gte=date_from)
+
+        date_to = parse_date(self.request.query_params.get("date_to") or "")
+        if date_to:
+            qs = qs.filter(started_at__date__lte=date_to)
+
         return qs
 
     def create(self, request, *args, **kwargs):
         """
         POST idempotente para soporte offline-first:
         - Si el cliente envía un `id` (UUID) que ya existe en su organización,
-          actualiza el registro y responde 200 OK sin colisión.
+          actualiza el registro y responde 200 OK sin colisión (respetando rol/propiedad).
         - Si el UUID pertenece a otra organización, responde 409 Conflict.
+        - Si el UUID pertenece a otro técnico y el solicitante es TECHNICIAN, responde 403 Forbidden.
         - Si no existe, lo crea con ese UUID y responde 201 Created.
         """
         raw_id = request.data.get("id")
@@ -103,19 +172,37 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
                         {"detail": "El UUID proporcionado ya está en uso."},
                         status=status.HTTP_409_CONFLICT,
                     )
+                if (
+                    not is_org_admin(request.user)
+                    and existing.technician_id != request.user.id
+                ):
+                    return Response(
+                        {
+                            "detail": "No tienes permiso para modificar la bitácora de otro técnico."
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                previous_status = existing.status
                 serializer = self.get_serializer(
                     existing, data=request.data, partial=False
                 )
                 serializer.is_valid(raise_exception=True)
-                serializer.save()
+                updated = serializer.save()
+                if (
+                    previous_status != ServiceLog.Status.CLOSED
+                    and updated.status == ServiceLog.Status.CLOSED
+                ):
+                    _enqueue_closed_service_log(updated.id)
                 return Response(serializer.data, status=status.HTTP_200_OK)
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save(
+        created = serializer.save(
             organization=request.user.organization,
             technician=request.user,
         )
+        if created.status == ServiceLog.Status.CLOSED:
+            _enqueue_closed_service_log(created.id)
         headers = self.get_success_headers(serializer.data)
         return Response(
             serializer.data, status=status.HTTP_201_CREATED, headers=headers
@@ -125,7 +212,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         """
         PUT idempotente (upsert) para soporte offline-first:
         - Si el UUID de la URL no existe aún (y no es PATCH), lo crea con ese UUID.
-        - Si existe en la organización del usuario, lo actualiza normalmente.
+        - Si existe en la organización del usuario y tiene permiso (ADMIN o técnico dueño), lo actualiza.
         """
         partial = kwargs.pop("partial", False)
         pk = kwargs.get(self.lookup_url_kwarg or self.lookup_field)
@@ -145,11 +232,13 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
                 data["id"] = str(parsed_id)
                 serializer = self.get_serializer(data=data)
                 serializer.is_valid(raise_exception=True)
-                serializer.save(
+                created = serializer.save(
                     id=parsed_id,
                     organization=request.user.organization,
                     technician=request.user,
                 )
+                if created.status == ServiceLog.Status.CLOSED:
+                    _enqueue_closed_service_log(created.id)
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         instance = self.get_object()

@@ -87,6 +87,7 @@ class Client(models.Model):
     contact_email = models.EmailField("Correo de contacto", blank=True)
     phone = models.CharField("Teléfono", max_length=50, blank=True)
     address = models.TextField("Dirección", blank=True)
+    is_active = models.BooleanField("Activo", default=True)
     created_at = models.DateTimeField("Creado el", auto_now_add=True)
 
     class Meta:
@@ -95,6 +96,10 @@ class Client(models.Model):
         verbose_name_plural = "Clientes"
         indexes = [
             models.Index(fields=["organization", "name"]),
+            models.Index(
+                fields=["organization", "is_active"],
+                name="logs_client_org_active_idx",
+            ),
         ]
 
     def __str__(self):

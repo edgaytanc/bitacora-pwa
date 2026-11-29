@@ -102,6 +102,31 @@ def render_service_log_pdf(
     ).write_pdf()
 
 
+def render_executive_report_pdf(
+    organization,
+    report_data: dict,
+    logs: list[ServiceLog],
+    filters_summary: str,
+    base_url: str | None = None,
+) -> bytes:
+    """Genera el Reporte Ejecutivo en PDF usando WeasyPrint."""
+    context = {
+        "org": organization,
+        "org_logo_uri": _field_file_uri(organization.logo),
+        "generated_at": timezone.localtime(timezone.now()),
+        "filters_summary": filters_summary,
+        "summary": report_data["summary"],
+        "by_service_type": report_data["by_service_type"],
+        "by_technician": report_data["by_technician"],
+        "by_client": report_data["by_client"],
+        "logs": logs,
+    }
+    html_string = render_to_string("reports/executive_report_pdf.html", context)
+    return weasyprint.HTML(
+        string=html_string, base_url=base_url or str(settings.MEDIA_ROOT)
+    ).write_pdf()
+
+
 def save_service_log_pdf(service_log: ServiceLog, pdf_bytes: bytes) -> str:
     """Guarda el PDF generado dentro de MEDIA_ROOT y devuelve la ruta relativa."""
     rel_dir = Path(

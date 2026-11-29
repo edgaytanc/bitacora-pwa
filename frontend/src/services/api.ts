@@ -1,7 +1,11 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type {
   Client,
+  ClientPayload,
+  ExecutiveReportFilters,
+  ExecutiveReportResponse,
   LoginResponse,
+  OrganizationUser,
   PaginatedResponse,
   PhotoTag,
   RemoteServiceLog,
@@ -16,7 +20,15 @@ import {
   updateTokens,
 } from './authStorage';
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1';
+function resolveApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (!configured) {
+    return '/api/v1';
+  }
+  return configured.replace(/\/+$/, '') || '/api/v1';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 type AuthExpiredListener = () => void;
 const authExpiredListeners = new Set<AuthExpiredListener>();
@@ -172,6 +184,24 @@ export async function fetchAllClients(): Promise<Client[]> {
   return clients;
 }
 
+export async function createClient(payload: ClientPayload): Promise<Client> {
+  const { data } = await api.post<Client>('/clients/', payload);
+  return data;
+}
+
+export async function updateClient(
+  id: string,
+  payload: Partial<ClientPayload>
+): Promise<Client> {
+  const { data } = await api.patch<Client>(`/clients/${id}/`, payload);
+  return data;
+}
+
+export async function fetchOrganizationTechnicians(): Promise<OrganizationUser[]> {
+  const { data } = await api.get<OrganizationUser[]>('/technicians/');
+  return data;
+}
+
 // --- Service Logs ---
 
 export async function fetchServiceLogs(page = 1): Promise<PaginatedResponse<RemoteServiceLog>> {
@@ -247,4 +277,40 @@ export async function downloadServiceLogPdf(serviceLogId: string): Promise<Blob>
 
 export async function notifyServiceLog(serviceLogId: string, email?: string): Promise<void> {
   await api.post(`/reports/service-logs/${serviceLogId}/notify/`, email ? { email } : {});
+}
+
+function cleanReportParams(
+  filters?: ExecutiveReportFilters,
+  exportFormat?: 'json' | 'csv' | 'pdf'
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (filters?.date_from) params.date_from = filters.date_from;
+  if (filters?.date_to) params.date_to = filters.date_to;
+  if (filters?.technician) params.technician = filters.technician;
+  if (filters?.client) params.client = filters.client;
+  if (filters?.status) params.status = filters.status;
+  if (filters?.service_type) params.service_type = filters.service_type;
+  if (exportFormat) params.export = exportFormat;
+  return params;
+}
+
+export async function fetchExecutiveReport(
+  filters?: ExecutiveReportFilters
+): Promise<ExecutiveReportResponse> {
+  const { data } = await api.get<ExecutiveReportResponse>('/reports/executive/', {
+    params: cleanReportParams(filters, 'json'),
+  });
+  return data;
+}
+
+export async function downloadExecutiveReport(
+  exportFormat: 'csv' | 'pdf',
+  filters?: ExecutiveReportFilters
+): Promise<Blob> {
+  const { data } = await api.get<Blob>('/reports/executive/', {
+    params: cleanReportParams(filters, exportFormat),
+    responseType: 'blob',
+    timeout: 60000,
+  });
+  return data;
 }

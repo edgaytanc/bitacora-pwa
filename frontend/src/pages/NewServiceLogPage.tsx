@@ -7,30 +7,53 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  CloudOff,
+  Cpu,
   Loader2,
+  MapPin,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Settings,
+  ShieldCheck,
+  Trash2,
   Wrench,
 } from 'lucide-react';
-import { db, type LocalClient, type LocalServiceLog, type LocalServicePhoto } from '../db/indexedDb';
+import {
+  db,
+  type LocalClient,
+  type LocalServiceLog,
+  type LocalServicePhoto,
+} from '../db/indexedDb';
 import { useSync } from '../context/SyncContext';
 import { useAuth } from '../context/AuthContext';
 import {
   DEFAULT_CHECKLIST_ITEMS,
   SERVICE_TYPE_LABELS,
   type ChecklistItem,
+  type EquipmentInfo,
   type ServiceType,
 } from '../types';
 import { CameraCapture, type CapturedPhotoItem } from '../components/CameraCapture';
 import { SignaturePad } from '../components/SignaturePad';
+import { ClientFormModal } from '../components/ClientFormModal';
 
-const SERVICE_TYPES: ServiceType[] = ['CORRECTIVE', 'PREVENTIVE', 'INSTALLATION', 'SURVEY'];
+const SERVICE_TYPE_META: {
+  type: ServiceType;
+  desc: string;
+  icon: typeof Wrench;
+}[] = [
+  { type: 'CORRECTIVE', desc: 'Falla o reparación', icon: Wrench },
+  { type: 'PREVENTIVE', desc: 'Mantenimiento rutinario', icon: ShieldCheck },
+  { type: 'INSTALLATION', desc: 'Despliegue / alta', icon: Settings },
+  { type: 'SURVEY', desc: 'Inspección / diagnóstico', icon: ClipboardList },
+];
 
 export function NewServiceLogPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { isOnline, syncNow, refreshClients } = useSync();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -41,10 +64,12 @@ export function NewServiceLogPage() {
   const [clientSearch, setClientSearch] = useState('');
   const [selectedClient, setSelectedClient] = useState<LocalClient | null>(null);
   const [loadingClients, setLoadingClients] = useState(false);
+  const [quickClientModalOpen, setQuickClientModalOpen] = useState(false);
 
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [serial, setSerial] = useState('');
+  const [assetTag, setAssetTag] = useState('');
   const [location, setLocation] = useState('');
 
   // Paso 2: Servicio, checklist y diagnóstico
@@ -64,16 +89,30 @@ export function NewServiceLogPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const activeClients = useMemo(
+    () => clients.filter((c) => c.isActive !== false),
+    [clients]
+  );
+
   const filteredClients = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
+    if (!q) return activeClients;
+    return activeClients.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.contactName.toLowerCase().includes(q) ||
+        c.contactEmail.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
         c.address.toLowerCase().includes(q)
     );
-  }, [clients, clientSearch]);
+  }, [activeClients, clientSearch]);
+
+  const checkedCount = useMemo(
+    () => checklist.filter((item) => item.checked).length,
+    [checklist]
+  );
+  const checklistProgress =
+    checklist.length > 0 ? Math.round((checkedCount / checklist.length) * 100) : 0;
 
   const handleRefreshClients = async () => {
     if (!isOnline) return;
@@ -91,6 +130,11 @@ export function NewServiceLogPage() {
     );
   };
 
+  const toggleAllChecklist = () => {
+    const allChecked = checklist.length > 0 && checkedCount === checklist.length;
+    setChecklist((prev) => prev.map((item) => ({ ...item, checked: !allChecked })));
+  };
+
   const addCustomChecklistItem = () => {
     const label = customChecklistText.trim();
     if (!label) return;
@@ -98,10 +142,14 @@ export function NewServiceLogPage() {
     setCustomChecklistText('');
   };
 
+  const removeChecklistItem = (index: number) => {
+    setChecklist((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
   const goToStep = (nextStep: 1 | 2 | 3) => {
     setError(null);
     if (nextStep > 1 && !selectedClient) {
-      setError('Selecciona un cliente antes de continuar.');
+      setError('Selecciona un cliente o sede antes de continuar.');
       return;
     }
     if (nextStep === 3 && !findings.trim()) {
@@ -136,10 +184,11 @@ export function NewServiceLogPage() {
       const logId = crypto.randomUUID();
       const now = new Date().toISOString();
 
-      const equipmentInfo: Record<string, string> = {};
+      const equipmentInfo: EquipmentInfo = {};
       if (brand.trim()) equipmentInfo.brand = brand.trim();
       if (model.trim()) equipmentInfo.model = model.trim();
       if (serial.trim()) equipmentInfo.serial = serial.trim();
+      if (assetTag.trim()) equipmentInfo.asset_tag = assetTag.trim();
       if (location.trim()) equipmentInfo.location = location.trim();
 
       const technicianName = user
@@ -150,6 +199,7 @@ export function NewServiceLogPage() {
         id: logId,
         clientId: selectedClient.id,
         clientName: selectedClient.name,
+        technicianId: user?.id,
         technicianName,
         serviceType,
         equipmentInfo,
@@ -199,120 +249,160 @@ export function NewServiceLogPage() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Cabecera */}
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-3xl space-y-5">
+      {/* Cabecera superior */}
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="inline-flex items-center gap-1 text-sm font-bold text-slate-700 hover:text-slate-900"
+          className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
         >
           <ArrowLeft className="h-4 w-4" />
-          Volver
+          <span>Volver al tablero</span>
         </button>
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+
+        <span className="rounded-full bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-700 ring-1 ring-indigo-500/20 dark:text-indigo-300">
           Paso {step} de 3
         </span>
       </div>
 
-      {/* Indicador de pasos clicable */}
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          { num: 1 as const, label: '1. Cliente' },
-          { num: 2 as const, label: '2. Servicio' },
-          { num: 3 as const, label: '3. Evidencia' },
-        ].map((item) => {
-          const isCurrent = step === item.num;
-          const isDone = step > item.num;
-          return (
-            <button
-              key={item.num}
-              type="button"
-              onClick={() => goToStep(item.num)}
-              className={`rounded-xl px-2 py-2 text-xs font-bold transition ${
-                isCurrent
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : isDone
-                    ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
-                    : 'bg-white text-slate-600 ring-1 ring-slate-200'
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
+      {/* Stepper visual clicable */}
+      <div className="surface-card p-3">
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { num: 1 as const, label: 'Cliente y Equipo', short: '1. Cliente' },
+            { num: 2 as const, label: 'Servicio y Checklist', short: '2. Servicio' },
+            { num: 3 as const, label: 'Evidencia y Firma', short: '3. Evidencia' },
+          ].map((item) => {
+            const isCurrent = step === item.num;
+            const isDone = step > item.num;
+            return (
+              <button
+                key={item.num}
+                type="button"
+                onClick={() => goToStep(item.num)}
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  isCurrent
+                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/25 dark:bg-indigo-500'
+                    : isDone
+                      ? 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300'
+                      : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800/70 dark:text-slate-400 dark:hover:bg-slate-800'
+                }`}
+              >
+                {isDone && <Check className="h-3.5 w-3.5 shrink-0" />}
+                <span className="hidden sm:inline">
+                  {item.num}. {item.label}
+                </span>
+                <span className="sm:hidden">{item.short}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-cyan-500 transition-all duration-300"
+            style={{ width: `${(step / 3) * 100}%` }}
+          />
+        </div>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700 ring-1 ring-red-200"
+          className="rounded-2xl bg-rose-500/10 px-4 py-3 text-xs font-semibold text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300"
         >
           {error}
         </div>
       )}
 
-      {/* PASO 1: Cliente + Equipo */}
+      {/* PASO 1: Cliente/Sede + Datos del equipo */}
       {step === 1 && (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
-                <Building2 className="h-4 w-4 text-blue-600" />
-                Cliente
-              </h2>
-              {isOnline && (
-                <button
-                  type="button"
-                  onClick={() => void handleRefreshClients()}
-                  disabled={loadingClients}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${loadingClients ? 'animate-spin' : ''}`} />
-                  Actualizar lista
-                </button>
-              )}
+        <section className="surface-card space-y-5 p-4 sm:p-6">
+          {/* Selección de cliente */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+                  <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  Cliente / Sede
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Catálogo sincronizado en IndexedDB para selección instantánea sin red
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {isAdmin && isOnline && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickClientModalOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Nuevo cliente
+                  </button>
+                )}
+                {isOnline && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshClients()}
+                    disabled={loadingClients}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingClients ? 'animate-spin' : ''}`} />
+                    Actualizar
+                  </button>
+                )}
+              </div>
             </div>
 
-            {selectedClient && (
-              <div className="flex items-center justify-between rounded-xl bg-blue-50 px-3.5 py-2.5 ring-1 ring-blue-200">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-blue-950">{selectedClient.name}</p>
+            {selectedClient ? (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="truncate text-sm font-bold text-indigo-950 dark:text-indigo-100">
+                    {selectedClient.name}
+                  </p>
+                  {selectedClient.contactName && (
+                    <p className="truncate text-xs font-medium text-indigo-800/80 dark:text-indigo-300">
+                      Contacto: {selectedClient.contactName}
+                    </p>
+                  )}
                   {selectedClient.address && (
-                    <p className="truncate text-xs text-blue-700">{selectedClient.address}</p>
+                    <p className="flex items-center gap-1 truncate text-xs text-indigo-700/80 dark:text-indigo-300/80">
+                      <MapPin className="h-3 w-3 shrink-0" />
+                      {selectedClient.address}
+                    </p>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedClient(null)}
-                  className="ml-2 shrink-0 text-xs font-bold text-blue-700 underline"
+                  className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 shadow-sm ring-1 ring-indigo-200 transition hover:bg-indigo-50 dark:bg-slate-900 dark:text-indigo-300 dark:ring-indigo-500/30"
                 >
                   Cambiar
                 </button>
               </div>
-            )}
-
-            {!selectedClient && (
+            ) : (
               <>
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                   <input
                     type="search"
                     value={clientSearch}
                     onChange={(e) => setClientSearch(e.target.value)}
-                    placeholder="Buscar cliente local..."
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    placeholder="Buscar cliente por nombre, contacto o dirección..."
+                    className="field-input pl-10"
                   />
                 </div>
 
                 {filteredClients.length === 0 ? (
-                  <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-5 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
                     {clients.length === 0
-                      ? 'No hay clientes en caché local. Conéctate y presiona "Actualizar lista".'
+                      ? 'No hay clientes en caché local. Conéctate a internet y presiona "Actualizar".'
                       : 'Ningún cliente coincide con tu búsqueda.'}
                   </div>
                 ) : (
-                  <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
                     {filteredClients.map((client) => (
                       <button
                         key={client.id}
@@ -324,11 +414,13 @@ export function NewServiceLogPage() {
                           }
                           setError(null);
                         }}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition hover:border-blue-400 hover:bg-blue-50/50 active:scale-[0.99]"
+                        className="w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-3 text-left transition-all hover:border-indigo-400 hover:bg-indigo-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.99] dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-indigo-500/60 dark:hover:bg-indigo-500/10"
                       >
-                        <p className="text-sm font-bold text-slate-900">{client.name}</p>
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          {client.name}
+                        </p>
                         {(client.contactName || client.address) && (
-                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                          <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                             {[client.contactName, client.address].filter(Boolean).join(' · ')}
                           </p>
                         )}
@@ -341,51 +433,94 @@ export function NewServiceLogPage() {
           </div>
 
           {/* Datos del equipo */}
-          <div className="space-y-3 border-t border-slate-100 pt-4">
-            <h2 className="text-base font-bold text-slate-900">Datos del equipo</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-3.5 border-t border-slate-100 pt-5 dark:border-slate-800">
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <Cpu className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+              Datos del equipo
+            </h2>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Marca</label>
+                <label
+                  htmlFor="eq-brand"
+                  className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400"
+                >
+                  Marca
+                </label>
                 <input
+                  id="eq-brand"
                   type="text"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   placeholder="Ej. Dell, HP, Carrier"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  className="field-input"
                 />
               </div>
+
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">Modelo</label>
+                <label
+                  htmlFor="eq-model"
+                  className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400"
+                >
+                  Modelo
+                </label>
                 <input
+                  id="eq-model"
                   type="text"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder="Ej. OptiPlex 7090"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  className="field-input"
                 />
               </div>
+
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                <label
+                  htmlFor="eq-serial"
+                  className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400"
+                >
                   Número de serie
                 </label>
                 <input
+                  id="eq-serial"
                   type="text"
                   value={serial}
                   onChange={(e) => setSerial(e.target.value)}
                   placeholder="Ej. SN-849201"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  className="field-input font-mono"
                 />
               </div>
+
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  Ubicación (opcional)
+                <label
+                  htmlFor="eq-asset-tag"
+                  className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400"
+                >
+                  Etiqueta / Activo (asset_tag)
                 </label>
                 <input
+                  id="eq-asset-tag"
+                  type="text"
+                  value={assetTag}
+                  onChange={(e) => setAssetTag(e.target.value)}
+                  placeholder="Ej. ACT-0429"
+                  className="field-input font-mono"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="eq-location"
+                  className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-400"
+                >
+                  Ubicación en sitio (opcional)
+                </label>
+                <input
+                  id="eq-location"
                   type="text"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Ej. Site Planta Baja"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  placeholder="Ej. Site Planta Baja · Rack 2"
+                  className="field-input"
                 />
               </div>
             </div>
@@ -393,62 +528,126 @@ export function NewServiceLogPage() {
         </section>
       )}
 
-      {/* PASO 2: Tipo de servicio + Checklist + Hallazgos */}
+      {/* PASO 2: Tipo de servicio + Checklist interactivo + Hallazgos */}
       {step === 2 && (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="surface-card space-y-6 p-4 sm:p-6">
           {/* Tipo de servicio */}
-          <div className="space-y-2">
-            <h2 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
-              <Wrench className="h-4 w-4 text-blue-600" />
+          <div className="space-y-3">
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <Wrench className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               Tipo de servicio
             </h2>
-            <div className="grid grid-cols-2 gap-2">
-              {SERVICE_TYPES.map((type) => {
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {SERVICE_TYPE_META.map(({ type, desc, icon: Icon }) => {
                 const active = serviceType === type;
                 return (
                   <button
                     key={type}
                     type="button"
                     onClick={() => setServiceType(type)}
-                    className={`rounded-xl px-3 py-3 text-sm font-bold transition ${
+                    aria-pressed={active}
+                    className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] ${
                       active
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100'
+                        ? 'border-indigo-600 bg-indigo-600 text-white shadow-md shadow-indigo-600/20 dark:border-indigo-500 dark:bg-indigo-500'
+                        : 'border-slate-200/90 bg-slate-50/80 text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:border-slate-700'
                     }`}
                   >
-                    {SERVICE_TYPE_LABELS[type]}
+                    <Icon
+                      className={`h-4 w-4 ${
+                        active ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'
+                      }`}
+                    />
+                    <span className="mt-2 text-xs font-bold">{SERVICE_TYPE_LABELS[type]}</span>
+                    <span
+                      className={`mt-0.5 text-[11px] ${
+                        active ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {desc}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Checklist rápido configurable */}
-          <div className="space-y-2 border-t border-slate-100 pt-4">
-            <h2 className="text-base font-bold text-slate-900">Checklist rápido</h2>
+          {/* Checklist interactivo con progreso visual */}
+          <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Checklist de inspección
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {checkedCount} de {checklist.length} puntos verificados ({checklistProgress}%)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={toggleAllChecklist}
+                className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+              >
+                {checkedCount === checklist.length && checklist.length > 0
+                  ? 'Desmarcar todo'
+                  : 'Marcar todo'}
+              </button>
+            </div>
+
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-500 transition-all duration-300"
+                style={{ width: `${checklistProgress}%` }}
+              />
+            </div>
+
             <div className="space-y-2">
               {checklist.map((item, idx) => (
-                <button
+                <div
                   key={`${item.label}-${idx}`}
-                  type="button"
-                  onClick={() => toggleChecklistItem(idx)}
-                  className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-sm font-medium transition ${
+                  className={`flex items-center gap-2 rounded-xl border transition-all ${
                     item.checked
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-emerald-300/90 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-500/10'
+                      : 'border-slate-200/90 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:bg-slate-800/50'
                   }`}
                 >
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                      item.checked
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-300 bg-white'
-                    }`}
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={item.checked}
+                    onClick={() => toggleChecklistItem(idx)}
+                    className="flex flex-1 items-center gap-3 px-3.5 py-3 text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
                   >
-                    {item.checked && <Check className="h-3.5 w-3.5" />}
-                  </span>
-                  <span>{item.label}</span>
-                </button>
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                        item.checked
+                          ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500'
+                          : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900'
+                      }`}
+                    >
+                      {item.checked && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                    <span
+                      className={
+                        item.checked
+                          ? 'font-semibold text-emerald-950 dark:text-emerald-200'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+
+                  {idx >= DEFAULT_CHECKLIST_ITEMS.length && (
+                    <button
+                      type="button"
+                      onClick={() => removeChecklistItem(idx)}
+                      aria-label="Eliminar punto del checklist"
+                      className="mr-2 rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
 
@@ -463,13 +662,13 @@ export function NewServiceLogPage() {
                     addCustomChecklistItem();
                   }
                 }}
-                placeholder="Agregar punto al checklist..."
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                placeholder="Agregar punto personalizado al checklist..."
+                className="field-input flex-1 py-2 text-xs"
               />
               <button
                 type="button"
                 onClick={addCustomChecklistItem}
-                className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                className="btn-secondary shrink-0 px-3 py-2 text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Agregar
@@ -478,29 +677,32 @@ export function NewServiceLogPage() {
           </div>
 
           {/* Hallazgos y trabajo realizado */}
-          <div className="space-y-3 border-t border-slate-100 pt-4">
+          <div className="space-y-4 border-t border-slate-100 pt-5 dark:border-slate-800">
             <div>
               <label
                 htmlFor="log-findings"
-                className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700"
+                className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400"
               >
-                Diagnóstico / Hallazgos *
+                Diagnóstico / Hallazgos <span className="text-rose-500">*</span>
               </label>
               <textarea
                 id="log-findings"
                 rows={3}
                 value={findings}
-                onChange={(e) => setFindings(e.target.value)}
+                onChange={(e) => {
+                  setFindings(e.target.value);
+                  if (error) setError(null);
+                }}
                 placeholder="Describe el problema encontrado o el estado inicial del equipo..."
                 required
-                className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                className="field-input resize-y"
               />
             </div>
 
             <div>
               <label
                 htmlFor="log-work-done"
-                className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700"
+                className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400"
               >
                 Trabajo realizado
               </label>
@@ -510,19 +712,19 @@ export function NewServiceLogPage() {
                 value={workDone}
                 onChange={(e) => setWorkDone(e.target.value)}
                 placeholder="Acciones ejecutadas, refacciones aplicadas, recomendaciones..."
-                className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                className="field-input resize-y"
               />
             </div>
           </div>
         </section>
       )}
 
-      {/* PASO 3: Fotos + Firma */}
+      {/* PASO 3: Fotos + Firma + Resumen previo al guardado */}
       {step === 3 && (
-        <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="surface-card space-y-6 p-4 sm:p-6">
           <CameraCapture photos={photos} onChange={setPhotos} maxPhotos={3} />
 
-          <div className="border-t border-slate-100 pt-4">
+          <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
             <SignaturePad
               signedByName={signedByName}
               onSignedByNameChange={setSignedByName}
@@ -530,20 +732,50 @@ export function NewServiceLogPage() {
               onSignatureChange={setSignatureBlob}
             />
           </div>
+
+          {/* Resumen rápido antes de guardar */}
+          <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 dark:text-slate-300">
+                <span>
+                  <strong className="text-slate-900 dark:text-white">Cliente:</strong>{' '}
+                  {selectedClient?.name}
+                </span>
+                <span>
+                  <strong className="text-slate-900 dark:text-white">Servicio:</strong>{' '}
+                  {SERVICE_TYPE_LABELS[serviceType]}
+                </span>
+                <span>
+                  <strong className="text-slate-900 dark:text-white">Checklist:</strong>{' '}
+                  {checkedCount}/{checklist.length}
+                </span>
+                <span>
+                  <strong className="text-slate-900 dark:text-white">Fotos:</strong> {photos.length}
+                </span>
+              </div>
+
+              {!isOnline && (
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                  <CloudOff className="h-3.5 w-3.5" />
+                  Se guardará en cola offline
+                </span>
+              )}
+            </div>
+          </div>
         </section>
       )}
 
       {/* Barra fija inferior de navegación / guardado */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-3 py-3 backdrop-blur safe-bottom">
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200/90 bg-white/95 px-3 py-3 backdrop-blur-md safe-bottom lg:left-64 dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
           {step > 1 ? (
             <button
               type="button"
               onClick={() => goToStep((step - 1) as 1 | 2)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              className="btn-secondary"
             >
               <ChevronLeft className="h-4 w-4" />
-              Anterior
+              <span>Anterior</span>
             </button>
           ) : (
             <div />
@@ -553,7 +785,7 @@ export function NewServiceLogPage() {
             <button
               type="button"
               onClick={() => goToStep((step + 1) as 2 | 3)}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 active:scale-[0.99] sm:flex-none"
+              className="btn-primary flex-1 sm:flex-none sm:px-6"
             >
               <span>Siguiente</span>
               <ChevronRight className="h-4 w-4" />
@@ -563,7 +795,7 @@ export function NewServiceLogPage() {
               type="button"
               onClick={() => void handleSave()}
               disabled={saving}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60 sm:flex-none"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-600/25 transition-all hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 active:scale-[0.98] disabled:opacity-60 sm:flex-none dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:focus-visible:ring-offset-slate-950"
             >
               {saving ? (
                 <>
@@ -573,13 +805,24 @@ export function NewServiceLogPage() {
               ) : (
                 <>
                   <Save className="h-4 w-4" />
-                  <span>Guardar Bitácora</span>
+                  <span>{isOnline ? 'Guardar y Sincronizar' : 'Guardar Offline'}</span>
                 </>
               )}
             </button>
           )}
         </div>
       </div>
+      <ClientFormModal
+        open={quickClientModalOpen}
+        onClose={() => setQuickClientModalOpen(false)}
+        onSaved={(newClient) => {
+          setSelectedClient(newClient);
+          if (!signedByName && newClient.contactName) {
+            setSignedByName(newClient.contactName);
+          }
+          setError(null);
+        }}
+      />
     </div>
   );
 }

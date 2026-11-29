@@ -41,6 +41,27 @@ class UserMeSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class OrganizationUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "full_name",
+            "role",
+            "is_active",
+        ]
+        read_only_fields = fields
+
+    def get_full_name(self, obj):
+        return obj.get_full_name() or obj.username
+
+
 class ClientSerializer(serializers.ModelSerializer):
     class Meta:
         model = Client
@@ -52,9 +73,16 @@ class ClientSerializer(serializers.ModelSerializer):
             "contact_email",
             "phone",
             "address",
+            "is_active",
             "created_at",
         ]
         read_only_fields = ["id", "organization", "created_at"]
+
+    def validate_name(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("El nombre del cliente es obligatorio.")
+        return cleaned
 
 
 class ServicePhotoSerializer(serializers.ModelSerializer):
@@ -122,6 +150,10 @@ class ServiceLogSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "El cliente no pertenece a tu organización."
                 )
+        if self.instance is None and not client.is_active:
+            raise serializers.ValidationError(
+                "El cliente está inactivo y no admite nuevas bitácoras."
+            )
         return client
 
     def validate_equipment_info(self, value):

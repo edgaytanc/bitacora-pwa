@@ -43,7 +43,103 @@ export interface Client {
   contact_email: string;
   phone: string;
   address: string;
+  is_active: boolean;
   created_at: string;
+}
+
+export interface ClientPayload {
+  name: string;
+  contact_name: string;
+  contact_email: string;
+  phone: string;
+  address: string;
+  is_active?: boolean;
+}
+
+export interface OrganizationUser {
+  id: string;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+}
+
+export interface ExecutiveReportFilters {
+  date_from?: string;
+  date_to?: string;
+  technician?: string;
+  client?: string;
+  status?: LogStatus | '';
+  service_type?: ServiceType | '';
+}
+
+export interface ExecutiveReportSummary {
+  total_logs: number;
+  closed_or_signed: number;
+  open_or_pending: number;
+  signed_count: number;
+  closed_count: number;
+  draft_count: number;
+  synced_count: number;
+  completion_rate: number;
+  active_clients_count: number;
+  clients_served_count: number;
+  technicians_active_count: number;
+}
+
+export interface ExecutiveTechnicianRow {
+  technician_id: string;
+  username: string;
+  technician_name: string;
+  total_logs: number;
+  closed_or_signed: number;
+  open_or_pending: number;
+  completion_rate: number;
+  last_activity: string | null;
+}
+
+export interface ExecutiveClientRow {
+  client_id: string;
+  client_name: string;
+  is_active: boolean;
+  total_logs: number;
+  closed_or_signed: number;
+  open_or_pending: number;
+  last_activity: string | null;
+}
+
+export interface ExecutiveServiceTypeRow {
+  service_type: ServiceType;
+  label: string;
+  count: number;
+  closed_or_signed: number;
+  open_or_pending: number;
+  percentage: number;
+}
+
+export interface ExecutiveStatusRow {
+  status: LogStatus;
+  label: string;
+  count: number;
+  percentage: number;
+}
+
+export interface ExecutiveReportResponse {
+  organization: {
+    id: string;
+    name: string;
+    tax_id: string;
+  };
+  generated_at: string;
+  filters: Record<string, string | null>;
+  summary: ExecutiveReportSummary;
+  by_technician: ExecutiveTechnicianRow[];
+  by_client: ExecutiveClientRow[];
+  by_service_type: ExecutiveServiceTypeRow[];
+  by_status: ExecutiveStatusRow[];
 }
 
 export type ServiceType = 'PREVENTIVE' | 'CORRECTIVE' | 'INSTALLATION' | 'SURVEY';
@@ -58,6 +154,7 @@ export interface EquipmentInfo {
   brand?: string;
   model?: string;
   serial?: string;
+  asset_tag?: string;
   location?: string;
 }
 

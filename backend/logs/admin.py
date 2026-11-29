@@ -24,9 +24,16 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(Client)
 class ClientAdmin(admin.ModelAdmin):
-    list_display = ("name", "organization", "contact_name", "contact_email", "phone")
-    list_filter = ("organization",)
-    search_fields = ("name", "contact_name", "contact_email")
+    list_display = (
+        "name",
+        "organization",
+        "contact_name",
+        "contact_email",
+        "phone",
+        "is_active",
+    )
+    list_filter = ("organization", "is_active")
+    search_fields = ("name", "contact_name", "contact_email", "phone", "address")
 
 
 class ServicePhotoInline(admin.TabularInline):

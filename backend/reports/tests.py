@@ -40,11 +40,27 @@ class ReportsModuleTests(APITestCase):
         )
         self.other_org = Organization.objects.create(name="Otra Org")
 
+        self.admin = User.objects.create_user(
+            username="admin_reports",
+            password="password123",
+            first_name="Laura",
+            last_name="Directora",
+            organization=self.org,
+            role=User.Role.ADMIN,
+        )
         self.tech = User.objects.create_user(
             username="tech_reports",
             password="password123",
             first_name="Carlos",
             last_name="Ramírez",
+            organization=self.org,
+            role=User.Role.TECHNICIAN,
+        )
+        self.tech2 = User.objects.create_user(
+            username="tech_reports_2",
+            password="password123",
+            first_name="Miguel",
+            last_name="Soto",
             organization=self.org,
             role=User.Role.TECHNICIAN,
         )
@@ -171,3 +187,94 @@ class ReportsModuleTests(APITestCase):
         self.assertEqual(payload["correlative"], 1)
         self.assertEqual(payload["client"]["name"], "Planta Norte S.A.")
         self.assertEqual(payload["photos_count"], 2)
+
+    def test_pdf_endpoint_enforces_technician_ownership_and_allows_admin(self):
+        # Otro técnico de la misma organización no puede descargar el PDF de una bitácora ajena
+        self.authenticate("tech_reports_2")
+        resp_other_tech = self.client.get(f"/api/v1/service-logs/{self.log.id}/pdf/")
+        self.assertEqual(resp_other_tech.status_code, status.HTTP_404_NOT_FOUND)
+
+        resp_other_tech_alt = self.client.get(
+            f"/api/v1/reports/service-logs/{self.log.id}/pdf/"
+        )
+        self.assertEqual(resp_other_tech_alt.status_code, status.HTTP_404_NOT_FOUND)
+
+        # El ADMIN de la organización sí puede descargar el PDF de cualquier bitácora de su org
+        self.authenticate("admin_reports")
+        resp_admin = self.client.get(f"/api/v1/service-logs/{self.log.id}/pdf/")
+        self.assertEqual(resp_admin.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp_admin["Content-Type"], "application/pdf")
+        self.assertTrue(resp_admin.content.startswith(b"%PDF-"))
+
+    def test_executive_report_permissions_and_exports(self):
+        # Crear una segunda bitácora abierta de tech2 y una de otra organización
+        client2 = Client.objects.create(
+            organization=self.org,
+            name="Bodega Sur S.A.",
+        )
+        ServiceLog.objects.create(
+            organization=self.org,
+            client=client2,
+            technician=self.tech2,
+            service_type=ServiceLog.ServiceType.CORRECTIVE,
+            status=ServiceLog.Status.SYNCED,
+            findings="Falla en compresor",
+            started_at=timezone.now(),
+        )
+        other_client = Client.objects.create(
+            organization=self.other_org, name="Cliente Ajeno"
+        )
+        ServiceLog.objects.create(
+            organization=self.other_org,
+            client=other_client,
+            technician=self.other_tech,
+            service_type=ServiceLog.ServiceType.INSTALLATION,
+            status=ServiceLog.Status.CLOSED,
+            findings="No debe mezclarse",
+            started_at=timezone.now(),
+        )
+
+        # Sin autenticación -> 401
+        r_unauth = self.client.get("/api/v1/reports/executive/")
+        self.assertEqual(r_unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # TECHNICIAN -> 403 Forbidden
+        self.authenticate("tech_reports")
+        r_forbidden = self.client.get("/api/v1/reports/executive/")
+        self.assertEqual(r_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        # ADMIN -> 200 JSON con métricas exactas de su organización
+        self.authenticate("admin_reports")
+        r_json = self.client.get("/api/v1/reports/executive/")
+        self.assertEqual(r_json.status_code, status.HTTP_200_OK)
+        summary = r_json.data["summary"]
+        self.assertEqual(summary["total_logs"], 2)
+        self.assertEqual(summary["closed_or_signed"], 1)
+        self.assertEqual(summary["open_or_pending"], 1)
+        self.assertEqual(summary["completion_rate"], 50.0)
+        self.assertEqual(len(r_json.data["by_technician"]), 2)
+        self.assertEqual(len(r_json.data["by_client"]), 2)
+        self.assertEqual(len(r_json.data["by_service_type"]), 4)
+
+        # Filtro por técnico y tipo de servicio
+        r_filtered = self.client.get(
+            f"/api/v1/reports/executive/?technician={self.tech.id}&service_type=PREVENTIVE"
+        )
+        self.assertEqual(r_filtered.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_filtered.data["summary"]["total_logs"], 1)
+        self.assertEqual(r_filtered.data["summary"]["completion_rate"], 100.0)
+
+        # Exportación CSV
+        r_csv = self.client.get("/api/v1/reports/executive/?export=csv")
+        self.assertEqual(r_csv.status_code, status.HTTP_200_OK)
+        self.assertIn("text/csv", r_csv["Content-Type"])
+        csv_text = r_csv.content.decode("utf-8-sig")
+        self.assertIn("Planta Norte S.A.", csv_text)
+        self.assertIn("Bodega Sur S.A.", csv_text)
+        self.assertNotIn("Cliente Ajeno", csv_text)
+
+        # Exportación PDF con WeasyPrint
+        r_pdf = self.client.get("/api/v1/reports/executive/?export=pdf")
+        self.assertEqual(r_pdf.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_pdf["Content-Type"], "application/pdf")
+        self.assertTrue(r_pdf.content.startswith(b"%PDF-"))

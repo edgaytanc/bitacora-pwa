@@ -1,4 +1,13 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
+
+
+def is_org_admin(user) -> bool:
+    """Retorna True si el usuario autenticado tiene rol ADMIN o es superusuario."""
+    return bool(
+        user
+        and user.is_authenticated
+        and (getattr(user, "role", None) == "ADMIN" or user.is_superuser)
+    )
 
 
 class HasOrganization(BasePermission):
@@ -14,12 +23,43 @@ class HasOrganization(BasePermission):
         )
 
 
+class IsOrganizationAdmin(BasePermission):
+    """Permite acceso exclusivo a usuarios con rol ADMIN (o superusuario)."""
+
+    message = "Esta acción requiere permisos de Administrador."
+
+    def has_permission(self, request, view):
+        return is_org_admin(request.user)
+
+
 class IsOrganizationAdminOrReadOnly(BasePermission):
-    """Permite lectura a cualquier miembro de la org y escritura solo a ADMIN."""
+    """Permite lectura a cualquier miembro de la organización y escritura solo a ADMIN."""
+
+    message = "Solo los administradores pueden crear o modificar este recurso."
 
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
-        if request.method in ("GET", "HEAD", "OPTIONS"):
+        if request.method in SAFE_METHODS:
             return True
-        return request.user.role == "ADMIN" or request.user.is_superuser
+        return is_org_admin(request.user)
+
+
+class IsAdminOrOwnerTechnician(BasePermission):
+    """
+    Controla el acceso a bitácoras por rol y propiedad dentro de la organización:
+    - ADMIN: acceso total a las bitácoras de su organización.
+    - TECHNICIAN: acceso únicamente a las bitácoras creadas/asignadas a él mismo.
+    """
+
+    message = "No tienes permiso para acceder o modificar esta bitácora."
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated)
+
+    def has_object_permission(self, request, view, obj):
+        if obj.organization_id != request.user.organization_id:
+            return False
+        if is_org_admin(request.user):
+            return True
+        return obj.technician_id == request.user.id

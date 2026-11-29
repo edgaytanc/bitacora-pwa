@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
   ChecklistItem,
+  Client,
   EquipmentInfo,
   LogStatus,
   PhotoTag,
@@ -17,6 +18,7 @@ export interface LocalClient {
   contactEmail: string;
   phone: string;
   address: string;
+  isActive: boolean;
   updatedAt: string;
 }
 
@@ -25,6 +27,7 @@ export interface LocalServiceLog {
   correlative?: number;
   clientId: string;
   clientName: string;
+  technicianId?: string;
   technicianName?: string;
   serviceType: ServiceType;
   equipmentInfo: EquipmentInfo;
@@ -72,6 +75,26 @@ class BitacoraDatabase extends Dexie {
 }
 
 export const db = new BitacoraDatabase();
+
+export function mapRemoteClientToLocal(client: Client, updatedAt = new Date().toISOString()): LocalClient {
+  return {
+    id: client.id,
+    organization: client.organization,
+    name: client.name,
+    contactName: client.contact_name,
+    contactEmail: client.contact_email,
+    phone: client.phone,
+    address: client.address,
+    isActive: client.is_active !== false,
+    updatedAt,
+  };
+}
+
+export async function upsertLocalClient(client: Client): Promise<LocalClient> {
+  const local = mapRemoteClientToLocal(client);
+  await db.clients.put(local);
+  return local;
+}
 
 export async function clearOfflineData(): Promise<void> {
   await db.transaction('rw', db.clients, db.serviceLogs, db.servicePhotos, async () => {

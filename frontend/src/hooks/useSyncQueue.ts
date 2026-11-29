@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type LocalClient, type LocalServiceLog } from '../db/indexedDb';
+import {
+  db,
+  mapRemoteClientToLocal,
+  type LocalClient,
+  type LocalServiceLog,
+} from '../db/indexedDb';
 import {
   extractApiError,
   fetchAllClients,
@@ -29,6 +34,7 @@ function mapRemoteToLocalLog(remote: RemoteServiceLog): LocalServiceLog {
     correlative: remote.correlative,
     clientId: remote.client,
     clientName: remote.client_name,
+    technicianId: remote.technician,
     technicianName: remote.technician_name,
     serviceType: remote.service_type,
     equipmentInfo: remote.equipment_info || {},
@@ -73,16 +79,9 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
     if (!enabled || !navigator.onLine) return;
     const remoteClients = await fetchAllClients();
     const now = new Date().toISOString();
-    const localClients: LocalClient[] = remoteClients.map((c) => ({
-      id: c.id,
-      organization: c.organization,
-      name: c.name,
-      contactName: c.contact_name,
-      contactEmail: c.contact_email,
-      phone: c.phone,
-      address: c.address,
-      updatedAt: now,
-    }));
+    const localClients: LocalClient[] = remoteClients.map((c) =>
+      mapRemoteClientToLocal(c, now)
+    );
 
     await db.transaction('rw', db.clients, async () => {
       await db.clients.clear();
@@ -94,8 +93,18 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
 
   const pullRemoteLogs = useCallback(async () => {
     if (!enabled || !navigator.onLine) return;
-    const response = await fetchServiceLogs(1);
-    const remoteLogs = response.results;
+    const remoteLogs: RemoteServiceLog[] = [];
+    let page = 1;
+    let hasNext = true;
+
+    while (hasNext && page <= 4) {
+      const response = await fetchServiceLogs(page);
+      remoteLogs.push(...response.results);
+      hasNext = Boolean(response.next);
+      page += 1;
+    }
+
+    const remoteIds = new Set(remoteLogs.map((r) => r.id));
 
     await db.transaction('rw', db.serviceLogs, async () => {
       for (const remote of remoteLogs) {
@@ -105,6 +114,20 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
           continue;
         }
         await db.serviceLogs.put(mapRemoteToLocalLog(remote));
+      }
+
+      // Si se trajeron todas las páginas visibles para el rol actual, limpiar registros SYNCED huérfanos
+      if (!hasNext) {
+        const localSynced = await db.serviceLogs
+          .where('syncStatus')
+          .equals('SYNCED')
+          .toArray();
+        const staleIds = localSynced
+          .filter((item) => !remoteIds.has(item.id))
+          .map((item) => item.id);
+        if (staleIds.length > 0) {
+          await db.serviceLogs.bulkDelete(staleIds);
+        }
       }
     });
   }, [enabled]);
@@ -172,6 +195,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
       // 4. Marcar bitácora como SYNCED en IndexedDB
       await db.serviceLogs.update(log.id, {
         correlative: finalRemoteLog.correlative,
+        technicianId: finalRemoteLog.technician,
         technicianName: finalRemoteLog.technician_name,
         status: finalRemoteLog.status,
         finishedAt: finalRemoteLog.finished_at,

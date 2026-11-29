@@ -10,11 +10,35 @@ SECRET_KEY = os.environ.get(
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
-ALLOWED_HOSTS = [
-    h.strip()
-    for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend,nginx").split(",")
-    if h.strip()
-]
+def _split_csv_env(var_name: str, default: str, fallback_var: str | None = None) -> list[str]:
+    raw = os.environ.get(var_name)
+    if raw is None and fallback_var:
+        raw = os.environ.get(fallback_var)
+    if raw is None:
+        raw = default
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def _normalize_host(host: str) -> str:
+    cleaned = host.strip()
+    if "://" in cleaned:
+        cleaned = cleaned.split("://", 1)[1]
+    cleaned = cleaned.split("/", 1)[0]
+    if ":" in cleaned and not cleaned.startswith("["):
+        cleaned = cleaned.split(":", 1)[0]
+    return cleaned
+
+
+APP_DOMAIN = _normalize_host(os.environ.get("APP_DOMAIN", "app.pcychips.com"))
+
+_DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1,app.pcychips.com,backend,nginx"
+ALLOWED_HOSTS = []
+for _host in _split_csv_env("DJANGO_ALLOWED_HOSTS", _DEFAULT_ALLOWED_HOSTS, fallback_var="ALLOWED_HOSTS"):
+    _normalized = _normalize_host(_host)
+    if _normalized and _normalized not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_normalized)
+if APP_DOMAIN and APP_DOMAIN not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(APP_DOMAIN)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -106,23 +130,53 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# CORS & CSRF
-CORS_ALLOWED_ORIGINS = [
-    o.strip()
-    for o in os.environ.get(
-        "CORS_ALLOWED_ORIGINS", "http://localhost,http://localhost:5173,http://127.0.0.1"
-    ).split(",")
-    if o.strip()
-]
+# CORS & CSRF (soporte dual para localhost en cualquier puerto y producción HTTPS)
+_DEFAULT_ORIGINS = ",".join(
+    [
+        "http://localhost",
+        "http://localhost:80",
+        "http://localhost:8080",
+        "http://localhost:5173",
+        "http://127.0.0.1",
+        "http://127.0.0.1:8080",
+        "http://127.0.0.1:5173",
+        "https://app.pcychips.com",
+        "http://app.pcychips.com",
+    ]
+)
+
+CORS_ALLOWED_ORIGINS = _split_csv_env("CORS_ALLOWED_ORIGINS", _DEFAULT_ORIGINS)
 CORS_ALLOW_CREDENTIALS = True
 
-CSRF_TRUSTED_ORIGINS = [
-    o.strip()
-    for o in os.environ.get(
-        "CSRF_TRUSTED_ORIGINS", "http://localhost,http://127.0.0.1"
-    ).split(",")
-    if o.strip()
-]
+if os.environ.get("CORS_ALLOW_LOCALHOST_PORTS", "True").lower() in ("true", "1", "yes"):
+    CORS_ALLOWED_ORIGIN_REGEXES = [
+        r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    ]
+
+CSRF_TRUSTED_ORIGINS = _split_csv_env("CSRF_TRUSTED_ORIGINS", _DEFAULT_ORIGINS)
+
+# Proxy inverso (Nginx / TLS termination): respetar esquema HTTPS y host/puerto original
+USE_X_FORWARDED_HOST = True
+USE_X_FORWARDED_PORT = True
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Flags HTTPS opcionales (por defecto False para no romper HTTP en localhost;
+# en producción la redirección HTTP->HTTPS se gestiona en Nginx para app.pcychips.com)
+SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "False").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "False").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+CSRF_COOKIE_SECURE = os.environ.get("CSRF_COOKIE_SECURE", "False").lower() in (
+    "true",
+    "1",
+    "yes",
+)
 
 # Django REST Framework
 REST_FRAMEWORK = {

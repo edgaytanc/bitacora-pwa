@@ -22,6 +22,8 @@ import { clearOfflineData } from '../db/indexedDb';
 interface AuthContextValue {
   user: User | null;
   isAuthenticated: boolean;
+  isAdmin: boolean;
+  isTechnician: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: (clearLocalCache?: boolean) => Promise<void>;
 }
@@ -65,7 +67,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id]);
 
   const login = useCallback(async (username: string, password: string) => {
+    const previousUser = getStoredUser();
     const data = await loginRequest(username.trim(), password);
+    if (previousUser && previousUser.id !== data.user.id) {
+      await clearOfflineData();
+    }
     saveSession({
       accessToken: data.access,
       refreshToken: data.refresh,
@@ -86,6 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       isAuthenticated: Boolean(user),
+      isAdmin: user?.role === 'ADMIN',
+      isTechnician: user?.role === 'TECHNICIAN',
       login,
       logout,
     }),

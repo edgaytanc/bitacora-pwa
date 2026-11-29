@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Reporte Ejecutivo - {{ org.name }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 1.3cm 1.3cm 1.7cm 1.3cm;
+      @bottom-left {
+        content: "{{ org.name|escapejs }} · Reporte Ejecutivo de Operaciones";
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 8px;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Página " counter(page) " de " counter(pages);
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 8px;
+        color: #64748b;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+      font-size: 9.5px;
+      line-height: 1.4;
+      color: #1e293b;
+      margin: 0;
+      padding: 0;
+    }
+
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      border-bottom: 2.5px solid #0f172a;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+
+    .org-block {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      max-width: 62%;
+    }
+
+    .org-logo {
+      max-width: 64px;
+      max-height: 48px;
+      object-fit: contain;
+      border-radius: 4px;
+    }
+
+    .org-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 2px 0;
+    }
+
+    .org-meta {
+      font-size: 8px;
+      color: #475569;
+      line-height: 1.35;
+    }
+
+    .report-box {
+      text-align: right;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 7px 10px;
+      min-width: 185px;
+    }
+
+    .report-label {
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #4f46e5;
+      margin-bottom: 2px;
+    }
+
+    .report-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 3px;
+    }
+
+    .report-date {
+      font-size: 8px;
+      color: #475569;
+    }
+
+    .filters-bar {
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      padding: 6px 10px;
+      margin-bottom: 12px;
+      font-size: 8.5px;
+      color: #334155;
+    }
+
+    .kpi-grid {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .kpi-card {
+      flex: 1;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    .kpi-label {
+      font-size: 7.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #64748b;
+      margin-bottom: 3px;
+    }
+
+    .kpi-value {
+      font-size: 16px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .kpi-sub {
+      font-size: 7.5px;
+      color: #475569;
+      margin-top: 2px;
+    }
+
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #0f172a;
+      border-left: 3px solid #4f46e5;
+      padding-left: 7px;
+      margin: 14px 0 7px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+      font-size: 8.5px;
+    }
+
+    th {
+      background: #0f172a;
+      color: #ffffff;
+      text-align: left;
+      padding: 5px 7px;
+      font-weight: 700;
+      font-size: 8px;
+    }
+
+    td {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 5px 7px;
+      vertical-align: top;
+    }
+
+    tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      font-size: 7.5px;
+      font-weight: 700;
+    }
+
+    .badge-ok {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .badge-warn {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .badge-info {
+      background: #e0e7ff;
+      color: #3730a3;
+    }
+
+    .empty-note {
+      padding: 10px;
+      text-align: center;
+      color: #64748b;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 6px;
+      font-size: 8.5px;
+    }
+  </style>
+</head>
+<body>
+  <header class="doc-header">
+    <div class="org-block">
+      {% if org_logo_uri %}
+        <img src="{{ org_logo_uri }}" alt="{{ org.name }}" class="org-logo" />
+      {% endif %}
+      <div>
+        <h1 class="org-name">{{ org.name }}</h1>
+        <div class="org-meta">
+          {% if org.tax_id %}RFC / Tax ID: {{ org.tax_id }}<br />{% endif %}
+          {% if org.address %}{{ org.address }}<br />{% endif %}
+          {% if org.phone %}Tel: {{ org.phone }}{% endif %}
+          {% if org.phone and org.email %} · {% endif %}
+          {% if org.email %}{{ org.email }}{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="report-box">
+      <div class="report-label">Resumen Gerencial</div>
+      <div class="report-title">Reporte Ejecutivo</div>
+      <div class="report-date">
+        Generado: {{ generated_at|date:"d/m/Y H:i" }}
+      </div>
+    </div>
+  </header>
+
+  <div class="filters-bar">
+    <strong>Filtros aplicados:</strong> {{ filters_summary }}
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Bitácoras</div>
+      <div class="kpi-value">{{ summary.total_logs }}</div>
+      <div class="kpi-sub">{{ summary.clients_served_count }} cliente(s) atendido(s)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Cerradas / Firmadas</div>
+      <div class="kpi-value">{{ summary.closed_or_signed }}</div>
+      <div class="kpi-sub">Tasa de cierre: {{ summary.completion_rate }}%</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Abiertas / Pendientes</div>
+      <div class="kpi-value">{{ summary.open_or_pending }}</div>
+      <div class="kpi-sub">{{ summary.draft_count }} borrador · {{ summary.synced_count }} sinc.</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Técnicos Activos</div>
+      <div class="kpi-value">{{ summary.technicians_active_count }}</div>
+      <div class="kpi-sub">{{ summary.active_clients_count }} clientes activos en org.</div>
+    </div>
+  </div>
+
+  <h2 class="section-title">Desglose por Tipo de Servicio</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Tipo de Servicio</th>
+        <th class="num">Total</th>
+        <th class="num">Cerradas / Firmadas</th>
+        <th class="num">Abiertas</th>
+        <th class="num">Participación</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in by_service_type %}
+      <tr>
+        <td><strong>{{ item.label }}</strong> ({{ item.service_type }})</td>
+        <td class="num">{{ item.count }}</td>
+        <td class="num">{{ item.closed_or_signed }}</td>
+        <td class="num">{{ item.open_or_pending }}</td>
+        <td class="num">{{ item.percentage }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 class="section-title">Desglose por Técnico</h2>
+  {% if by_technician %}
+  <table>
+    <thead>
+      <tr>
+        <th>Técnico</th>
+        <th class="num">Visitas</th>
+        <th class="num">Cerradas / Firmadas</th>
+        <th class="num">Abiertas</th>
+        <th class="num">Tasa Cierre</th>
+        <th>Última Actividad</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in by_technician %}
+      <tr>
+        <td><strong>{{ row.technician_name }}</strong></td>
+        <td class="num">{{ row.total_logs }}</td>
+        <td class="num">{{ row.closed_or_signed }}</td>
+        <td class="num">{{ row.open_or_pending }}</td>
+        <td class="num">{{ row.completion_rate }}%</td>
+        <td>{{ row.last_activity_display }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-note">Sin actividad registrada de técnicos para los filtros seleccionados.</div>
+  {% endif %}
+
+  <h2 class="section-title">Desglose por Cliente</h2>
+  {% if by_client %}
+  <table>
+    <thead>
+      <tr>
+        <th>Cliente</th>
+        <th>Estatus</th>
+        <th class="num">Visitas</th>
+        <th class="num">Cerradas / Firmadas</th>
+        <th class="num">Abiertas</th>
+        <th>Última Visita</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in by_client %}
+      <tr>
+        <td><strong>{{ row.client_name }}</strong></td>
+        <td>
+          {% if row.is_active %}
+            <span class="badge badge-ok">Activo</span>
+          {% else %}
+            <span class="badge badge-warn">Inactivo</span>
+          {% endif %}
+        </td>
+        <td class="num">{{ row.total_logs }}</td>
+        <td class="num">{{ row.closed_or_signed }}</td>
+        <td class="num">{{ row.open_or_pending }}</td>
+        <td>{{ row.last_activity_display }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-note">Sin visitas registradas por cliente para los filtros seleccionados.</div>
+  {% endif %}
+
+  <h2 class="section-title">Detalle de Bitácoras ({{ logs|length }})</h2>
+  {% if logs %}
+  <table>
+    <thead>
+      <tr>
+        <th>Folio</th>
+        <th>Fecha</th>
+        <th>Cliente</th>
+        <th>Técnico</th>
+        <th>Servicio</th>
+        <th>Estado</th>
+        <th>Firmó</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for log in logs %}
+      <tr>
+        <td><strong>#{{ log.correlative|stringformat:"04d" }}</strong></td>
+        <td>{{ log.started_at|date:"d/m/Y H:i" }}</td>
+        <td>{{ log.client.name }}</td>
+        <td>{{ log.technician.get_full_name|default:log.technician.username }}</td>
+        <td>{{ log.get_service_type_display }}</td>
+        <td>
+          {% if log.status == "SIGNED" or log.status == "CLOSED" %}
+            <span class="badge badge-ok">{{ log.get_status_display }}</span>
+          {% else %}
+            <span class="badge badge-info">{{ log.get_status_display }}</span>
+          {% endif %}
+        </td>
+        <td>{{ log.signed_by_name|default:"—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty-note">No existen bitácoras que coincidan con los filtros aplicados.</div>
+  {% endif %}
+</body>
+</html>
