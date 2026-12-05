@@ -23,7 +23,7 @@ export function ThemeSwitcher({ variant = 'segmented' }: ThemeSwitcherProps) {
         onClick={cycleTheme}
         title={`Tema: ${activeOption.label} (clic para cambiar)`}
         aria-label={`Cambiar tema visual. Actual: ${activeOption.label}`}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-pill border border-rule-2 bg-paper-2 text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink"
       >
         <ActiveIcon className="h-4 w-4" />
       </button>
@@ -34,7 +34,7 @@ export function ThemeSwitcher({ variant = 'segmented' }: ThemeSwitcherProps) {
     <div
       role="group"
       aria-label="Selector de tema visual"
-      className="inline-flex items-center rounded-xl border border-slate-200/90 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900"
+      className="inline-flex h-9 items-center rounded-pill border border-rule bg-paper-3 p-0.5"
     >
       {OPTIONS.map((option) => {
         const Icon = option.icon;
@@ -46,10 +46,10 @@ export function ThemeSwitcher({ variant = 'segmented' }: ThemeSwitcherProps) {
             onClick={() => setTheme(option.value)}
             aria-pressed={active}
             title={`Tema ${option.label}`}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+            className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-xs font-medium transition-colors duration-micro ${
               active
-                ? 'bg-white text-indigo-700 shadow-sm dark:bg-slate-800 dark:text-indigo-300'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                ? 'bg-paper-2 text-ink ring-1 ring-rule-2'
+                : 'text-muted hover:text-ink'
             }`}
           >
             <Icon className="h-3.5 w-3.5 shrink-0" />

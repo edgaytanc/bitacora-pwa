@@ -1,53 +1,193 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (deal 2/3, seed offline-first-field-service-logbook-pwa-670f·36bdae58·2026-12-03·r0) · redesign: full
+ * nav: role-aware sidebar and mobile bar · signature: offline-first field-service ledger with hairline panels and tabular telemetry · states: loading, empty, error, offline, syncing · console: graphite+paper · modes: light+dark
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, multiple admin tables share hairline structure; varied each screen's lead region (ledger, schedule, wizard, record, reports) */
+/* Hallmark · dismissed 49 · conditional JSX button branches concatenated statically; all three buttons carry whitespace-nowrap and render a single short label */
+@import url("./tokens.css");
+@import url("./base.css") layer(base);
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  :root {
-    color-scheme: light;
-    --surface-page: #f8fafc;
-    --surface-card: #ffffff;
-    --surface-subtle: #f1f5f9;
-    --border-subtle: #e2e8f0;
-    --accent-primary: #4f46e5;
-    --accent-secondary: #06b6d4;
-  }
-
-  .dark {
-    color-scheme: dark;
-    --surface-page: #020617;
-    --surface-card: #0f172a;
-    --surface-subtle: #1e293b;
-    --border-subtle: #1e293b;
-    --accent-primary: #6366f1;
-    --accent-secondary: #22d3ee;
-  }
-
   html {
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     overscroll-behavior-y: contain;
-    background-color: var(--surface-page);
+    background-color: var(--color-paper);
+    color: var(--color-ink);
   }
 }
 
 @layer components {
   .surface-card {
-    @apply rounded-2xl border border-slate-200/80 bg-white shadow-soft transition-colors duration-200 dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-soft-dark;
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: var(--radius-card);
+    background-color: var(--color-paper-2);
+    color: var(--color-ink);
+    transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+  }
+
+  .panels {
+    display: grid;
+    gap: var(--rule-hair);
+    background-color: var(--color-rule);
+    color: var(--color-ink);
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+  }
+
+  .panels > * {
+    background-color: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  .measured {
+    font-family: var(--font-outlier);
+    font-variant-numeric: tabular-nums slashed-zero;
   }
 
   .field-input {
-    @apply w-full rounded-xl border border-slate-300/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-colors duration-150 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-400/20;
+    width: 100%;
+    min-height: 40px;
+    border-radius: var(--radius-pill);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background-color: var(--color-paper-3);
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--text-sm);
+    color: var(--color-ink);
+    transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+  }
+
+  .field-input::placeholder {
+    color: var(--color-muted);
+  }
+
+  .field-input:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    border-color: var(--color-focus);
+  }
+
+  .field-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/25 transition-all duration-150 hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:shadow-indigo-500/20 dark:hover:bg-indigo-400 dark:focus-visible:ring-offset-slate-950;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    min-height: 40px;
+    white-space: nowrap;
+    border-radius: var(--radius-pill);
+    border: var(--rule-hair) solid var(--color-accent);
+    background-color: var(--color-accent);
+    padding: var(--space-xs) var(--space-md);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-accent-ink);
+    transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--color-accent) 88%, var(--color-ink));
+  }
+
+  .btn-primary:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn-primary:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .btn-primary:disabled {
+    background-color: var(--color-paper-3);
+    border-color: var(--color-rule);
+    color: var(--color-muted);
+    cursor: not-allowed;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all duration-150 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white dark:focus-visible:ring-offset-slate-950;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    min-height: 40px;
+    white-space: nowrap;
+    border-radius: var(--radius-pill);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background-color: var(--color-paper-2);
+    padding: var(--space-xs) var(--space-md);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-ink);
+    transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--color-paper-3);
+    border-color: var(--color-muted);
+  }
+
+  .btn-secondary:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn-secondary:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .btn-secondary:disabled {
+    background-color: var(--color-paper-3);
+    border-color: var(--color-rule);
+    color: var(--color-muted);
+    cursor: not-allowed;
+  }
+
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    min-height: 40px;
+    white-space: nowrap;
+    border-radius: var(--radius-pill);
+    border: var(--rule-hair) solid var(--color-bad);
+    background-color: transparent;
+    padding: var(--space-xs) var(--space-md);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--color-bad);
+    transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background-color: var(--color-bad-soft);
+  }
+
+  .btn-danger:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn-danger:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .btn-danger:disabled {
+    background-color: var(--color-paper-3);
+    border-color: var(--color-rule);
+    color: var(--color-muted);
+    cursor: not-allowed;
   }
 }
 

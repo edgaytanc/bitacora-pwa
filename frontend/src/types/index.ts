@@ -65,6 +65,65 @@ export interface OrganizationUser {
   full_name: string;
   role: UserRole;
   is_active: boolean;
+  date_joined?: string;
+  last_login?: string | null;
+}
+
+export interface CreateUserPayload {
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  password: string;
+  role: UserRole;
+  is_active?: boolean;
+}
+
+export interface UpdateUserPayload {
+  email?: string;
+  first_name?: string;
+  last_name?: string;
+  role?: UserRole;
+  is_active?: boolean;
+}
+
+export type AssignmentStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+export interface RemoteServiceAssignment {
+  id: string;
+  organization: string;
+  client: string;
+  client_name: string;
+  client_address: string;
+  client_contact_name: string;
+  client_phone: string;
+  technician: string;
+  technician_name: string;
+  created_by: string | null;
+  created_by_name: string;
+  service_type: ServiceType;
+  title: string;
+  summary: string;
+  location_notes: string;
+  scheduled_for: string | null;
+  equipment_info: EquipmentInfo;
+  status: AssignmentStatus;
+  service_log_ids: string[];
+  latest_service_log_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServiceAssignmentPayload {
+  client: string;
+  technician: string;
+  service_type: ServiceType;
+  title: string;
+  summary: string;
+  location_notes: string;
+  scheduled_for: string | null;
+  equipment_info: EquipmentInfo;
+  status?: AssignmentStatus;
 }
 
 export interface ExecutiveReportFilters {
@@ -181,6 +240,8 @@ export interface RemoteServiceLog {
   client_name: string;
   technician: string;
   technician_name: string;
+  assignment?: string | null;
+  assignment_title?: string | null;
   service_type: ServiceType;
   equipment_info: EquipmentInfo;
   checklist: ChecklistItem[];
@@ -198,6 +259,7 @@ export interface RemoteServiceLog {
 export interface UpsertServiceLogPayload {
   id: string;
   client: string;
+  assignment?: string | null;
   service_type: ServiceType;
   equipment_info: EquipmentInfo;
   checklist: ChecklistItem[];
@@ -227,6 +289,18 @@ export const LOG_STATUS_LABELS: Record<LogStatus, string> = {
   SYNCED: 'Sincronizada',
   SIGNED: 'Firmada',
   CLOSED: 'Cerrada',
+};
+
+export const ASSIGNMENT_STATUS_LABELS: Record<AssignmentStatus, string> = {
+  PENDING: 'Pendiente',
+  IN_PROGRESS: 'En progreso',
+  COMPLETED: 'Completada',
+  CANCELLED: 'Cancelada',
+};
+
+export const USER_ROLE_LABELS: Record<UserRole, string> = {
+  ADMIN: 'Administrador',
+  TECHNICIAN: 'Técnico',
 };
 
 export const DEFAULT_CHECKLIST_ITEMS: ChecklistItem[] = [

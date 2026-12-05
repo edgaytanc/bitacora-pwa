@@ -1,15 +1,20 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type {
+  AssignmentStatus,
   Client,
   ClientPayload,
+  CreateUserPayload,
   ExecutiveReportFilters,
   ExecutiveReportResponse,
   LoginResponse,
   OrganizationUser,
   PaginatedResponse,
   PhotoTag,
+  RemoteServiceAssignment,
   RemoteServiceLog,
   RemoteServicePhoto,
+  ServiceAssignmentPayload,
+  UpdateUserPayload,
   UpsertServiceLogPayload,
   User,
 } from '../types';
@@ -199,6 +204,80 @@ export async function updateClient(
 
 export async function fetchOrganizationTechnicians(): Promise<OrganizationUser[]> {
   const { data } = await api.get<OrganizationUser[]>('/technicians/');
+  return data;
+}
+
+// --- Users (ADMIN) ---
+
+export async function fetchOrganizationUsers(): Promise<OrganizationUser[]> {
+  const { data } = await api.get<OrganizationUser[]>('/users/');
+  return data;
+}
+
+export async function createOrganizationUser(
+  payload: CreateUserPayload
+): Promise<OrganizationUser> {
+  const { data } = await api.post<OrganizationUser>('/users/', payload);
+  return data;
+}
+
+export async function updateOrganizationUser(
+  id: string,
+  payload: UpdateUserPayload
+): Promise<OrganizationUser> {
+  const { data } = await api.patch<OrganizationUser>(`/users/${id}/`, payload);
+  return data;
+}
+
+export async function resetOrganizationUserPassword(
+  id: string,
+  password: string
+): Promise<{ detail: string }> {
+  const { data } = await api.post<{ detail: string }>(`/users/${id}/reset-password/`, {
+    password,
+  });
+  return data;
+}
+
+// --- Service Assignments ---
+
+export async function fetchAllAssignments(): Promise<RemoteServiceAssignment[]> {
+  const items: RemoteServiceAssignment[] = [];
+  let page = 1;
+  let hasNext = true;
+
+  while (hasNext && page <= 20) {
+    const { data } = await api.get<PaginatedResponse<RemoteServiceAssignment>>('/assignments/', {
+      params: { page },
+    });
+    items.push(...data.results);
+    hasNext = Boolean(data.next);
+    page += 1;
+  }
+
+  return items;
+}
+
+export async function createAssignment(
+  payload: ServiceAssignmentPayload
+): Promise<RemoteServiceAssignment> {
+  const { data } = await api.post<RemoteServiceAssignment>('/assignments/', payload);
+  return data;
+}
+
+export async function updateAssignment(
+  id: string,
+  payload: Partial<ServiceAssignmentPayload>
+): Promise<RemoteServiceAssignment> {
+  const { data } = await api.patch<RemoteServiceAssignment>(`/assignments/${id}/`, payload);
+  return data;
+}
+
+export async function updateAssignmentStatus(
+  id: string,
+  status: AssignmentStatus
+): Promise<RemoteServiceAssignment> {
+  const { data } = await api.patch<RemoteServiceAssignment>(`/assignments/${id}/`, { status });
   return data;
 }
 

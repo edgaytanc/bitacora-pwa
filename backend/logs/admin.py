@@ -1,7 +1,14 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import Client, Organization, ServiceLog, ServicePhoto, User
+from .models import (
+    Client,
+    Organization,
+    ServiceAssignment,
+    ServiceLog,
+    ServicePhoto,
+    User,
+)
 
 
 @admin.register(Organization)
@@ -62,3 +69,19 @@ class ServiceLogAdmin(admin.ModelAdmin):
 class ServicePhotoAdmin(admin.ModelAdmin):
     list_display = ("id", "service_log", "tag", "caption", "created_at")
     list_filter = ("tag",)
+
+
+@admin.register(ServiceAssignment)
+class ServiceAssignmentAdmin(admin.ModelAdmin):
+    list_display = (
+        "title",
+        "organization",
+        "client",
+        "technician",
+        "service_type",
+        "status",
+        "scheduled_for",
+        "created_at",
+    )
+    list_filter = ("organization", "service_type", "status")
+    search_fields = ("title", "summary", "location_notes", "client__name", "technician__username")

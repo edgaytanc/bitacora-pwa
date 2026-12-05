@@ -64,148 +64,164 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-slate-50 px-4 py-10 transition-colors duration-200 dark:bg-slate-950">
-      {/* Decoración sutil de fondo */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-indigo-500/10 via-cyan-500/5 to-transparent dark:from-indigo-500/15 dark:via-cyan-500/5"
-      />
-
-      {/* Selector de tema en esquina superior */}
-      <div className="absolute right-4 top-4 z-10">
-        <ThemeSwitcher variant="segmented" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-md space-y-6">
-        {/* Branding */}
-        <div className="text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white shadow-lg shadow-indigo-600/30">
-            <ClipboardCheck className="h-8 w-8" />
+    <div className="flex min-h-screen flex-col bg-paper text-ink transition-colors duration-short">
+      {/* Barra superior de consola */}
+      <header className="border-b border-rule bg-paper-2">
+        <div className="mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-2 text-xs text-ink-2">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 rounded-full ${isOffline ? 'bg-cool' : 'bg-ok'}`}
+            />
+            <span className="measured whitespace-nowrap text-ink">
+              {isOffline ? 'Sin conexión' : 'En línea'}
+            </span>
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Bitácora de Servicio
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            Operación técnica en sitio · PWA Offline-First
-          </p>
+          <ThemeSwitcher variant="segmented" />
         </div>
+      </header>
 
-        {/* Tarjeta del formulario */}
-        <form onSubmit={handleSubmit} className="surface-card space-y-4 p-6 sm:p-7" noValidate>
-          {isOffline && (
-            <div className="flex items-start gap-2.5 rounded-xl bg-amber-500/10 p-3.5 text-xs font-medium text-amber-900 ring-1 ring-amber-500/30 dark:text-amber-200">
-              <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div className="space-y-0.5">
-                <p className="font-bold">Sin conexión a internet</p>
-                <p className="text-amber-800/90 dark:text-amber-300/90">
-                  El primer inicio de sesión requiere red. Si ya tenías sesión iniciada en este
-                  dispositivo, podrás acceder automáticamente sin señal.
-                </p>
+      {/* Panel principal en retícula hairline */}
+      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
+        <div className="panels w-full max-w-4xl grid-cols-1 md:grid-cols-12">
+          {/* Panel de identidad y telemetría offline */}
+          <section className="flex flex-col justify-between gap-8 p-6 sm:p-8 md:col-span-5">
+            <div className="space-y-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-pill border border-accent bg-accent-soft text-accent">
+                  <ClipboardCheck className="h-5 w-5" />
+                </div>
+                <span className="inline-flex items-center whitespace-nowrap rounded-pill border border-rule bg-cool-soft px-2.5 py-1 text-xs font-medium text-cool">
+                  PWA Offline-First
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <h1 className="text-2xl font-medium tracking-[-0.03em] text-ink">
+                  Bitácora de Servicio
+                </h1>
+                <p className="text-sm text-ink-2">Operación técnica en sitio</p>
               </div>
             </div>
-          )}
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl bg-rose-500/10 px-3.5 py-3 text-xs font-semibold text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300"
-            >
-              {error}
+            {/* Aviso de persistencia offline */}
+            <div className="flex items-start gap-3 border-t border-rule pt-5 text-xs text-ink-2">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
+              <p className="leading-relaxed">
+                <strong className="font-medium text-ink">Acceso offline protegido:</strong> al
+                iniciar sesión, tus credenciales y bitácoras se resguardan localmente para trabajar
+                en sótanos o sitios sin señal.
+              </p>
             </div>
-          )}
+          </section>
 
-          <div>
-            <label
-              htmlFor="login-username"
-              className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400"
-            >
-              Usuario
-            </label>
-            <div className="relative">
-              <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-              <input
-                id="login-username"
-                type="text"
-                autoComplete="username"
-                autoCapitalize="none"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="tecnico1"
-                required
-                className="field-input py-3 pl-10"
-              />
-            </div>
-          </div>
+          {/* Panel del formulario */}
+          <section className="p-6 sm:p-8 md:col-span-7">
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              {isOffline && (
+                <div className="flex items-start gap-2.5 rounded-pill border border-cool bg-cool-soft p-3.5 text-xs text-ink">
+                  <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-cool" />
+                  <div className="space-y-0.5">
+                    <p className="font-medium text-ink">Sin conexión a internet</p>
+                    <p className="text-ink-2">
+                      El primer inicio de sesión requiere red. Si ya tenías sesión iniciada en este
+                      dispositivo, podrás acceder automáticamente sin señal.
+                    </p>
+                  </div>
+                </div>
+              )}
 
-          <div>
-            <label
-              htmlFor="login-password"
-              className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400"
-            >
-              Contraseña
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
-              <input
-                id="login-password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="••••••••"
-                required
-                className="field-input py-3 pl-10 pr-10"
-              />
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-pill border border-bad bg-bad-soft px-3.5 py-3 text-xs font-medium text-bad"
+                >
+                  {error}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="login-username"
+                  className="mb-1.5 block text-xs font-medium text-ink-2"
+                >
+                  Usuario
+                </label>
+                <div className="relative">
+                  <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                  <input
+                    id="login-username"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="tecnico1"
+                    required
+                    className="field-input py-2.5 pl-10"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="mb-1.5 block text-xs font-medium text-ink-2"
+                >
+                  Contraseña
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="••••••••"
+                    required
+                    className="field-input py-2.5 pl-10 pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-pill p-1.5 text-muted transition-colors duration-micro hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
               <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:text-slate-200"
+                type="submit"
+                disabled={submitting || isOffline}
+                className="btn-primary w-full whitespace-nowrap py-2.5"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                    <span>Verificando…</span>
+                  </>
+                ) : isOffline ? (
+                  <>
+                    <WifiOff className="h-4 w-4" />
+                    <span>Sin conexión</span>
+                  </>
+                ) : (
+                  <span>Iniciar sesión</span>
+                )}
               </button>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting || isOffline}
-            className="btn-primary w-full py-3"
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Verificando credenciales...</span>
-              </>
-            ) : isOffline ? (
-              <>
-                <WifiOff className="h-4 w-4" />
-                <span>Esperando conexión...</span>
-              </>
-            ) : (
-              <span>Iniciar sesión</span>
-            )}
-          </button>
-        </form>
-
-        {/* Aviso de persistencia offline */}
-        <div className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-white/70 px-4 py-3 text-xs text-slate-600 dark:border-slate-800/80 dark:bg-slate-900/60 dark:text-slate-400">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <p className="leading-relaxed">
-            <strong className="font-semibold text-slate-800 dark:text-slate-200">
-              Acceso offline protegido:
-            </strong>{' '}
-            al iniciar sesión, tus credenciales y bitácoras se resguardan localmente para trabajar
-            en sótanos o sitios sin señal.
-          </p>
+            </form>
+          </section>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

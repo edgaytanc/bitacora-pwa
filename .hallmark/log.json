@@ -1,0 +1,31 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "Console",
+  "axes": "dark/grotesk-sans/chromatic-amber",
+  "nav": "role-aware sidebar and mobile bar",
+  "footer": "none",
+  "hero": "none",
+  "imagery": "product",
+  "photos": [],
+  "entry": "frontend/src/index.css",
+  "fingerprint": "app/console/graphite+paper/grotesk/amber+cool/hairline",
+  "sections": [
+   "LoginPage",
+   "DashboardPage",
+   "AssignmentsPage",
+   "NewServiceLogPage",
+   "LogDetailPage",
+   "ClientsPage",
+   "UsersPage",
+   "ExecutiveReportsPage"
+  ],
+  "signature": "offline-first field-service ledger with hairline panels and tabular telemetry",
+  "waived": [],
+  "prompt": "Offline-first field-service logbook PWA for technicians and operations admins",
+  "date": "2026-12-03"
+ }
+]

@@ -9,6 +9,8 @@ import { NewServiceLogPage } from './pages/NewServiceLogPage';
 import { LogDetailPage } from './pages/LogDetailPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ExecutiveReportsPage } from './pages/ExecutiveReportsPage';
+import { UsersPage } from './pages/UsersPage';
+import { AssignmentsPage } from './pages/AssignmentsPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { isAuthenticated } = useAuth();
@@ -42,6 +44,7 @@ export function App() {
                 }
               >
                 <Route path="/" element={<DashboardPage />} />
+                <Route path="/assignments" element={<AssignmentsPage />} />
                 <Route path="/new" element={<NewServiceLogPage />} />
                 <Route path="/logs/:id" element={<LogDetailPage />} />
                 <Route
@@ -49,6 +52,14 @@ export function App() {
                   element={
                     <AdminRoute>
                       <ClientsPage />
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/users"
+                  element={
+                    <AdminRoute>
+                      <UsersPage />
                     </AdminRoute>
                   }
                 />

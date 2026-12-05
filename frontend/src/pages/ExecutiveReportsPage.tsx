@@ -3,9 +3,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3,
   Building2,
-  CheckCircle2,
-  ClipboardCheck,
-  Clock,
   CloudOff,
   Download,
   FileSpreadsheet,
@@ -38,10 +35,10 @@ const SERVICE_TYPES: ServiceType[] = ['PREVENTIVE', 'CORRECTIVE', 'INSTALLATION'
 const LOG_STATUSES: LogStatus[] = ['DRAFT', 'SYNCED', 'SIGNED', 'CLOSED'];
 
 const SERVICE_BAR_COLORS: Record<ServiceType, string> = {
-  PREVENTIVE: 'bg-emerald-500',
-  CORRECTIVE: 'bg-rose-500',
-  INSTALLATION: 'bg-indigo-500',
-  SURVEY: 'bg-cyan-500',
+  PREVENTIVE: 'bg-ok',
+  CORRECTIVE: 'bg-bad',
+  INSTALLATION: 'bg-cool',
+  SURVEY: 'bg-accent',
 };
 
 function formatDateTime(iso: string | null | undefined): string {
@@ -318,21 +315,24 @@ export function ExecutiveReportsPage() {
     }
   };
 
+  const completionWidth = Math.min(100, Math.max(0, activeData.summary.completion_rate));
+
   return (
     <div className="space-y-6">
       {/* Encabezado y botones de exportación */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-medium tracking-[-0.03em] text-ink">
               Reportes Ejecutivos
             </h1>
-            <span className="rounded-full bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-500/20 dark:text-indigo-300">
-              ADMIN
+            <span className="inline-flex items-center rounded-pill border border-rule bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
+              Admin
             </span>
           </div>
-          <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Indicadores de desempeño operativo de {activeData.organization.name}
+          <p className="mt-1 text-sm text-muted">
+            Indicadores de desempeño operativo de{' '}
+            <span className="text-ink-2">{activeData.organization.name}</span>
           </p>
         </div>
 
@@ -341,7 +341,7 @@ export function ExecutiveReportsPage() {
             type="button"
             onClick={() => void loadReport()}
             disabled={!isOnline || loading}
-            className="btn-secondary"
+            className="btn-secondary whitespace-nowrap"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             <span>Actualizar</span>
@@ -351,12 +351,12 @@ export function ExecutiveReportsPage() {
             type="button"
             onClick={() => void handleExport('csv')}
             disabled={!isOnline || exporting !== null}
-            className="btn-secondary"
+            className="btn-secondary whitespace-nowrap"
           >
             {exporting === 'csv' ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <FileSpreadsheet className="h-4 w-4 text-ok" />
             )}
             <span>Exportar CSV</span>
           </button>
@@ -365,7 +365,7 @@ export function ExecutiveReportsPage() {
             type="button"
             onClick={() => void handleExport('pdf')}
             disabled={!isOnline || exporting !== null}
-            className="btn-primary"
+            className="btn-primary whitespace-nowrap"
           >
             {exporting === 'pdf' ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -375,11 +375,11 @@ export function ExecutiveReportsPage() {
             <span>Descargar PDF</span>
           </button>
         </div>
-      </div>
+      </header>
 
       {!isOnline && (
-        <div className="flex items-center gap-2.5 rounded-2xl bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-500/30 dark:text-amber-200">
-          <CloudOff className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="flex items-start gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs text-ink">
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           <span>
             Modo offline: métricas calculadas desde la caché local de IndexedDB. Conéctate para
             consultar el universo completo del servidor o exportar en PDF/CSV.
@@ -390,10 +390,10 @@ export function ExecutiveReportsPage() {
       {feedback && (
         <div
           role="status"
-          className={`flex items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs font-semibold ring-1 ${
+          className={`flex items-center justify-between gap-2 rounded-card border px-4 py-3 text-xs font-medium ${
             feedback.type === 'ok'
-              ? 'bg-emerald-500/10 text-emerald-800 ring-emerald-500/30 dark:text-emerald-300'
-              : 'bg-rose-500/10 text-rose-700 ring-rose-500/30 dark:text-rose-300'
+              ? 'border-ok bg-ok-soft text-ok'
+              : 'border-bad bg-bad-soft text-bad'
           }`}
         >
           <span>{feedback.text}</span>
@@ -401,25 +401,114 @@ export function ExecutiveReportsPage() {
             type="button"
             onClick={() => setFeedback(null)}
             aria-label="Cerrar aviso"
-            className="rounded p-0.5 hover:bg-black/5 dark:hover:bg-white/10"
+            className="rounded-pill p-1 transition-colors duration-micro hover:bg-paper-2/60"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
+      {/* Banda de telemetría principal */}
+      <section
+        aria-label="Resumen ejecutivo"
+        className="panels grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]"
+      >
+        <div className="flex flex-col justify-between p-5">
+          <span className="text-xs text-muted">Total bitácoras</span>
+          <div className="mt-2 flex items-baseline justify-between gap-4">
+            <p className="measured text-4xl font-medium leading-none tracking-[-0.03em] text-ink sm:text-[2.75rem]">
+              {activeData.summary.total_logs}
+            </p>
+            <div className="text-right">
+              <p className="measured text-xl font-medium leading-none text-ok">
+                {activeData.summary.completion_rate}%
+              </p>
+              <span className="mt-1 block text-xs text-muted">Tasa de cierre</span>
+            </div>
+          </div>
+          <div className="mt-4 h-1.5 w-full overflow-hidden rounded-pill bg-paper-3">
+            <div
+              className="h-full bg-ok"
+              style={{ width: `${completionWidth}%` }}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+            <span>
+              <span className="measured text-ink-2">
+                {activeData.summary.clients_served_count}
+              </span>{' '}
+              cliente(s)
+            </span>
+            <span>
+              <span className="measured text-ink-2">
+                {activeData.summary.technicians_active_count}
+              </span>{' '}
+              técnico(s)
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between p-5">
+          <span className="text-xs text-muted">Cerradas / Firmadas</span>
+          <p className="measured mt-3 text-2xl font-medium leading-none text-ok">
+            {activeData.summary.closed_or_signed}
+          </p>
+          <p className="mt-4 text-xs text-muted">
+            Tasa de cierre:{' '}
+            <span className="measured text-ink-2">{activeData.summary.completion_rate}%</span>
+          </p>
+        </div>
+
+        <div className="flex flex-col justify-between p-5">
+          <span className="text-xs text-muted">Abiertas / En proceso</span>
+          <p className="measured mt-3 text-2xl font-medium leading-none text-ink">
+            {activeData.summary.open_or_pending}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span>
+              <span className="measured text-ink-2">{activeData.summary.draft_count}</span> borrador
+            </span>
+            <span>
+              <span className="measured text-ink-2">{activeData.summary.synced_count}</span> sinc.
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between p-5">
+          <span className="text-xs text-muted">Pendientes de sync</span>
+          <p
+            className={`measured mt-3 text-2xl font-medium leading-none ${
+              errorCount > 0 ? 'text-bad' : pendingCount > 0 ? 'text-accent' : 'text-ink'
+            }`}
+          >
+            {pendingCount}
+          </p>
+          <p className="mt-4 text-xs text-muted">
+            {errorCount > 0 ? (
+              <>
+                <span className="measured text-bad">{errorCount}</span> con error en este equipo
+              </>
+            ) : pendingCount > 0 ? (
+              'En cola local IndexedDB'
+            ) : (
+              'Cola local sincronizada'
+            )}
+          </p>
+        </div>
+      </section>
+
       {/* Barra de filtros ejecutivos */}
       <section className="surface-card space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-            <Filter className="h-3.5 w-3.5 text-indigo-500" />
-            Filtros del reporte
+          <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+            <Filter className="h-4 w-4 text-muted" />
+            <span>Filtros del reporte</span>
           </h2>
           {hasActiveFilters && (
             <button
               type="button"
               onClick={clearFilters}
-              className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+              className="whitespace-nowrap text-xs font-medium text-accent transition-colors duration-micro hover:underline"
             >
               Limpiar filtros
             </button>
@@ -428,10 +517,7 @@ export function ExecutiveReportsPage() {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <div>
-            <label
-              htmlFor="rep-date-from"
-              className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-            >
+            <label htmlFor="rep-date-from" className="mb-1 block text-xs text-muted">
               Desde
             </label>
             <input
@@ -439,15 +525,12 @@ export function ExecutiveReportsPage() {
               type="date"
               value={filters.date_from || ''}
               onChange={(e) => setFilters((f) => ({ ...f, date_from: e.target.value }))}
-              className="field-input py-2 text-xs"
+              className="field-input measured text-xs"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="rep-date-to"
-              className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-            >
+            <label htmlFor="rep-date-to" className="mb-1 block text-xs text-muted">
               Hasta
             </label>
             <input
@@ -455,22 +538,19 @@ export function ExecutiveReportsPage() {
               type="date"
               value={filters.date_to || ''}
               onChange={(e) => setFilters((f) => ({ ...f, date_to: e.target.value }))}
-              className="field-input py-2 text-xs"
+              className="field-input measured text-xs"
             />
           </div>
 
           <div>
-            <label
-              htmlFor="rep-technician"
-              className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-            >
+            <label htmlFor="rep-technician" className="mb-1 block text-xs text-muted">
               Técnico
             </label>
             <select
               id="rep-technician"
               value={filters.technician || ''}
               onChange={(e) => setFilters((f) => ({ ...f, technician: e.target.value }))}
-              className="field-input py-2 text-xs"
+              className="field-input text-xs"
             >
               <option value="">Todos los técnicos</option>
               {technicians.map((t) => (
@@ -482,17 +562,14 @@ export function ExecutiveReportsPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="rep-client"
-              className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-            >
+            <label htmlFor="rep-client" className="mb-1 block text-xs text-muted">
               Cliente
             </label>
             <select
               id="rep-client"
               value={filters.client || ''}
               onChange={(e) => setFilters((f) => ({ ...f, client: e.target.value }))}
-              className="field-input py-2 text-xs"
+              className="field-input text-xs"
             >
               <option value="">Todos los clientes</option>
               {localClients.map((c) => (
@@ -505,10 +582,7 @@ export function ExecutiveReportsPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="rep-status"
-              className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-            >
+            <label htmlFor="rep-status" className="mb-1 block text-xs text-muted">
               Estado
             </label>
             <select
@@ -517,7 +591,7 @@ export function ExecutiveReportsPage() {
               onChange={(e) =>
                 setFilters((f) => ({ ...f, status: (e.target.value as LogStatus | '') || '' }))
               }
-              className="field-input py-2 text-xs"
+              className="field-input text-xs"
             >
               <option value="">Todos los estados</option>
               {LOG_STATUSES.map((st) => (
@@ -529,10 +603,7 @@ export function ExecutiveReportsPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="rep-service-type"
-              className="mb-1 block text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-            >
+            <label htmlFor="rep-service-type" className="mb-1 block text-xs text-muted">
               Tipo de servicio
             </label>
             <select
@@ -544,7 +615,7 @@ export function ExecutiveReportsPage() {
                   service_type: (e.target.value as ServiceType | '') || '',
                 }))
               }
-              className="field-input py-2 text-xs"
+              className="field-input text-xs"
             >
               <option value="">Todos los tipos</option>
               {SERVICE_TYPES.map((st) => (
@@ -557,125 +628,44 @@ export function ExecutiveReportsPage() {
         </div>
       </section>
 
-      {/* Tarjetas KPI Ejecutivas */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Total bitácoras
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-              <ClipboardCheck className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">
-            {activeData.summary.total_logs}
-          </p>
-          <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            {activeData.summary.clients_served_count} cliente(s) ·{' '}
-            {activeData.summary.technicians_active_count} técnico(s)
-          </p>
-        </div>
-
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Cerradas / Firmadas
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
-            {activeData.summary.closed_or_signed}
-          </p>
-          <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Tasa de cierre: {activeData.summary.completion_rate}%
-          </p>
-        </div>
-
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Abiertas / En proceso
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
-              <BarChart3 className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">
-            {activeData.summary.open_or_pending}
-          </p>
-          <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            {activeData.summary.draft_count} borrador · {activeData.summary.synced_count} sinc.
-          </p>
-        </div>
-
-        <div className="surface-card p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Pendientes de sync
-            </span>
-            <span
-              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                errorCount > 0
-                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                  : pendingCount > 0
-                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-              }`}
-            >
-              <Clock className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">
-            {pendingCount}
-          </p>
-          <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            {errorCount > 0
-              ? `${errorCount} con error en este equipo`
-              : pendingCount > 0
-                ? 'En cola local IndexedDB'
-                : 'Cola local sincronizada'}
-          </p>
-        </div>
-      </section>
-
       {/* Desglose por Tipo de Servicio */}
-      <section className="surface-card space-y-4 p-5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-            <BarChart3 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            Desglose por Tipo de Servicio
+      <section className="surface-card overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-rule px-5 py-3.5">
+          <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+            <BarChart3 className="h-4 w-4 text-muted" />
+            <span>Desglose por Tipo de Servicio</span>
           </h2>
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {activeData.summary.total_logs} visitas totales
+          <span className="text-xs text-muted">
+            <span className="measured text-ink-2">{activeData.summary.total_logs}</span> visitas
+            totales
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-px bg-rule sm:grid-cols-2">
           {activeData.by_service_type.map((row) => (
-            <div
-              key={row.service_type}
-              className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
-            >
-              <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
-                <span>{row.label}</span>
-                <span className="font-mono">
+            <div key={row.service_type} className="bg-paper-2 p-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm font-medium text-ink">{row.label}</span>
+                <span className="measured text-xs text-ink-2">
                   {row.count} ({row.percentage}%)
                 </span>
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-pill bg-paper-3">
                 <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    SERVICE_BAR_COLORS[row.service_type] || 'bg-indigo-500'
+                  className={`h-full ${
+                    SERVICE_BAR_COLORS[row.service_type] || 'bg-accent'
                   }`}
                   style={{ width: `${row.percentage}%` }}
                 />
               </div>
-              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span>Cerradas / firmadas: {row.closed_or_signed}</span>
-                <span>Abiertas: {row.open_or_pending}</span>
+              <div className="mt-2.5 flex items-center justify-between text-xs text-muted">
+                <span>
+                  Cerradas / firmadas:{' '}
+                  <span className="measured text-ok">{row.closed_or_signed}</span>
+                </span>
+                <span>
+                  Abiertas: <span className="measured text-accent">{row.open_or_pending}</span>
+                </span>
               </div>
             </div>
           ))}
@@ -686,56 +676,55 @@ export function ExecutiveReportsPage() {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {/* Por Técnico */}
         <section className="surface-card overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-              <Users className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              Desglose por Técnico
+          <div className="flex items-center justify-between border-b border-rule px-5 py-3.5">
+            <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+              <Users className="h-4 w-4 text-muted" />
+              <span>Desglose por Técnico</span>
             </h2>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <span className="measured rounded-pill border border-rule bg-paper-3 px-2 py-0.5 text-xs text-ink-2">
               {activeData.by_technician.length}
             </span>
           </div>
 
           {activeData.by_technician.length === 0 ? (
-            <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            <p className="p-6 text-center text-xs text-muted">
               Sin visitas registradas para los filtros seleccionados.
             </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500 dark:bg-slate-950/70 dark:text-slate-400">
+                <thead className="border-b border-rule bg-paper-3 text-xs font-medium text-muted">
                   <tr>
-                    <th className="px-4 py-3">Técnico</th>
-                    <th className="px-3 py-3 text-right">Visitas</th>
-                    <th className="px-3 py-3 text-right">Cerradas</th>
-                    <th className="px-3 py-3 text-right">Abiertas</th>
-                    <th className="px-4 py-3 text-right">Última actividad</th>
+                    <th className="px-4 py-3 font-medium">Técnico</th>
+                    <th className="px-3 py-3 text-right font-medium">Visitas</th>
+                    <th className="px-3 py-3 text-right font-medium">Cerradas</th>
+                    <th className="px-3 py-3 text-right font-medium">Abiertas</th>
+                    <th className="px-4 py-3 text-right font-medium">Última actividad</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-rule">
                   {activeData.by_technician.map((row) => (
                     <tr
                       key={row.technician_id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                      className="transition-colors duration-micro hover:bg-paper-3/60"
                     >
                       <td className="px-4 py-3">
-                        <p className="font-bold text-slate-900 dark:text-white">
-                          {row.technician_name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          Cierre: {row.completion_rate}%
+                        <p className="font-medium text-ink">{row.technician_name}</p>
+                        <p className="mt-0.5 text-xs text-muted">
+                          Cierre:{' '}
+                          <span className="measured text-ink-2">{row.completion_rate}%</span>
                         </p>
                       </td>
-                      <td className="px-3 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                      <td className="measured px-3 py-3 text-right font-medium text-ink">
                         {row.total_logs}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                      <td className="measured px-3 py-3 text-right text-ok">
                         {row.closed_or_signed}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono text-amber-600 dark:text-amber-400">
+                      <td className="measured px-3 py-3 text-right text-accent">
                         {row.open_or_pending}
                       </td>
-                      <td className="px-4 py-3 text-right text-[11px] text-slate-500 dark:text-slate-400">
+                      <td className="measured whitespace-nowrap px-4 py-3 text-right text-xs text-muted">
                         {formatDateTime(row.last_activity)}
                       </td>
                     </tr>
@@ -748,58 +737,56 @@ export function ExecutiveReportsPage() {
 
         {/* Por Cliente */}
         <section className="surface-card overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-              <Building2 className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-              Desglose por Cliente
+          <div className="flex items-center justify-between border-b border-rule px-5 py-3.5">
+            <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+              <Building2 className="h-4 w-4 text-muted" />
+              <span>Desglose por Cliente</span>
             </h2>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <span className="measured rounded-pill border border-rule bg-paper-3 px-2 py-0.5 text-xs text-ink-2">
               {activeData.by_client.length}
             </span>
           </div>
 
           {activeData.by_client.length === 0 ? (
-            <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            <p className="p-6 text-center text-xs text-muted">
               Sin visitas registradas por cliente para los filtros seleccionados.
             </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500 dark:bg-slate-950/70 dark:text-slate-400">
+                <thead className="border-b border-rule bg-paper-3 text-xs font-medium text-muted">
                   <tr>
-                    <th className="px-4 py-3">Cliente</th>
-                    <th className="px-3 py-3 text-right">Visitas</th>
-                    <th className="px-3 py-3 text-right">Cerradas</th>
-                    <th className="px-3 py-3 text-right">Abiertas</th>
-                    <th className="px-4 py-3 text-right">Última visita</th>
+                    <th className="px-4 py-3 font-medium">Cliente</th>
+                    <th className="px-3 py-3 text-right font-medium">Visitas</th>
+                    <th className="px-3 py-3 text-right font-medium">Cerradas</th>
+                    <th className="px-3 py-3 text-right font-medium">Abiertas</th>
+                    <th className="px-4 py-3 text-right font-medium">Última visita</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-rule">
                   {activeData.by_client.map((row) => (
                     <tr
                       key={row.client_id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                      className="transition-colors duration-micro hover:bg-paper-3/60"
                     >
                       <td className="px-4 py-3">
-                        <p className="font-bold text-slate-900 dark:text-white">
-                          {row.client_name}
-                        </p>
+                        <p className="font-medium text-ink">{row.client_name}</p>
                         {!row.is_active && (
-                          <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                          <span className="mt-0.5 inline-block rounded-pill bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent">
                             Inactivo
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                      <td className="measured px-3 py-3 text-right font-medium text-ink">
                         {row.total_logs}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                      <td className="measured px-3 py-3 text-right text-ok">
                         {row.closed_or_signed}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono text-amber-600 dark:text-amber-400">
+                      <td className="measured px-3 py-3 text-right text-accent">
                         {row.open_or_pending}
                       </td>
-                      <td className="px-4 py-3 text-right text-[11px] text-slate-500 dark:text-slate-400">
+                      <td className="measured whitespace-nowrap px-4 py-3 text-right text-xs text-muted">
                         {formatDateTime(row.last_activity)}
                       </td>
                     </tr>

@@ -5,14 +5,18 @@ import {
   Clock,
   Lock,
   PenTool,
+  PlayCircle,
   RefreshCw,
   Settings,
   ShieldCheck,
   Wrench,
+  XCircle,
 } from 'lucide-react';
 import {
+  ASSIGNMENT_STATUS_LABELS,
   LOG_STATUS_LABELS,
   SERVICE_TYPE_LABELS,
+  type AssignmentStatus,
   type LogStatus,
   type ServiceType,
   type SyncStatus,
@@ -26,8 +30,8 @@ interface SyncBadgeProps {
 export function LogStatusBadge({ syncStatus, logStatus }: SyncBadgeProps) {
   if (syncStatus === 'SYNCING') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-700 ring-1 ring-cyan-500/30 dark:text-cyan-300">
-        <RefreshCw className="h-3 w-3 animate-spin" />
+      <span className="inline-flex items-center gap-1 rounded border border-cool/30 bg-cool-soft px-2 py-0.5 text-xs font-medium text-cool">
+        <RefreshCw className="h-3 w-3 animate-spin motion-reduce:animate-none" />
         Sincronizando
       </span>
     );
@@ -35,7 +39,7 @@ export function LogStatusBadge({ syncStatus, logStatus }: SyncBadgeProps) {
 
   if (syncStatus === 'PENDING') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300">
+      <span className="inline-flex items-center gap-1 rounded border border-accent/30 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
         <Clock className="h-3 w-3" />
         Pendiente / Offline
       </span>
@@ -44,7 +48,7 @@ export function LogStatusBadge({ syncStatus, logStatus }: SyncBadgeProps) {
 
   if (syncStatus === 'ERROR') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300">
+      <span className="inline-flex items-center gap-1 rounded border border-bad/30 bg-bad-soft px-2 py-0.5 text-xs font-medium text-bad">
         <AlertTriangle className="h-3 w-3" />
         Error sync
       </span>
@@ -53,7 +57,7 @@ export function LogStatusBadge({ syncStatus, logStatus }: SyncBadgeProps) {
 
   if (logStatus === 'CLOSED') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-500/30 dark:text-indigo-300">
+      <span className="inline-flex items-center gap-1 rounded border border-rule-2 bg-paper-3 px-2 py-0.5 text-xs font-medium text-ink-2">
         <Lock className="h-3 w-3" />
         {LOG_STATUS_LABELS.CLOSED}
       </span>
@@ -62,7 +66,7 @@ export function LogStatusBadge({ syncStatus, logStatus }: SyncBadgeProps) {
 
   if (logStatus === 'SIGNED') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded border border-ok/30 bg-ok-soft px-2 py-0.5 text-xs font-medium text-ok">
         <PenTool className="h-3 w-3" />
         {LOG_STATUS_LABELS.SIGNED}
       </span>
@@ -70,7 +74,7 @@ export function LogStatusBadge({ syncStatus, logStatus }: SyncBadgeProps) {
   }
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-500/25 dark:text-emerald-300">
+    <span className="inline-flex items-center gap-1 rounded border border-ok/30 bg-ok-soft px-2 py-0.5 text-xs font-medium text-ok">
       <CheckCircle2 className="h-3 w-3" />
       Sincronizada
     </span>
@@ -83,23 +87,19 @@ const SERVICE_TYPE_STYLES: Record<
 > = {
   CORRECTIVE: {
     icon: Wrench,
-    classes:
-      'bg-rose-50 text-rose-700 ring-rose-200/80 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/25',
+    classes: 'border-bad/30 bg-bad-soft text-bad',
   },
   PREVENTIVE: {
     icon: ShieldCheck,
-    classes:
-      'bg-cyan-50 text-cyan-700 ring-cyan-200/80 dark:bg-cyan-500/10 dark:text-cyan-300 dark:ring-cyan-500/25',
+    classes: 'border-cool/30 bg-cool-soft text-cool',
   },
   INSTALLATION: {
     icon: Settings,
-    classes:
-      'bg-indigo-50 text-indigo-700 ring-indigo-200/80 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/25',
+    classes: 'border-accent/30 bg-accent-soft text-accent',
   },
   SURVEY: {
     icon: ClipboardList,
-    classes:
-      'bg-violet-50 text-violet-700 ring-violet-200/80 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-500/25',
+    classes: 'border-rule-2 bg-paper-3 text-ink-2',
   },
 };
 
@@ -108,10 +108,45 @@ export function ServiceTypeBadge({ type }: { type: ServiceType }) {
   const Icon = config.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold ring-1 ${config.classes}`}
+      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${config.classes}`}
     >
       <Icon className="h-3 w-3 shrink-0" />
       {SERVICE_TYPE_LABELS[type]}
+    </span>
+  );
+}
+
+const ASSIGNMENT_STATUS_STYLES: Record<
+  AssignmentStatus,
+  { icon: typeof Clock; classes: string }
+> = {
+  PENDING: {
+    icon: Clock,
+    classes: 'border-accent/30 bg-accent-soft text-accent',
+  },
+  IN_PROGRESS: {
+    icon: PlayCircle,
+    classes: 'border-cool/30 bg-cool-soft text-cool',
+  },
+  COMPLETED: {
+    icon: CheckCircle2,
+    classes: 'border-ok/30 bg-ok-soft text-ok',
+  },
+  CANCELLED: {
+    icon: XCircle,
+    classes: 'border-rule-2 bg-paper-3 text-muted',
+  },
+};
+
+export function AssignmentStatusBadge({ status }: { status: AssignmentStatus }) {
+  const config = ASSIGNMENT_STATUS_STYLES[status];
+  const Icon = config.icon;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${config.classes}`}
+    >
+      <Icon className="h-3 w-3 shrink-0" />
+      {ASSIGNMENT_STATUS_LABELS[status]}
     </span>
   );
 }

@@ -101,25 +101,25 @@ export function ClientFormModal({
       onClick={() => {
         if (!saving) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-paper/80 p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-lg overflow-hidden rounded-card border border-rule-2 bg-paper-2"
       >
-        <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-rule px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-pill border border-rule-2 bg-paper-3 text-accent">
               <Building2 className="h-4 w-4" />
             </span>
             <div>
               <h2
                 id="client-modal-title"
-                className="text-base font-bold text-slate-900 dark:text-white"
+                className="text-base font-medium text-ink"
               >
                 {isEdit ? 'Editar Cliente' : 'Nuevo Cliente'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-muted">
                 Se sincronizará de inmediato con el catálogo offline de tu organización
               </p>
             </div>
@@ -130,7 +130,7 @@ export function ClientFormModal({
             onClick={onClose}
             disabled={saving}
             aria-label="Cerrar formulario"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            className="rounded-pill p-1.5 text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -140,7 +140,7 @@ export function ClientFormModal({
           {error && (
             <div
               role="alert"
-              className="rounded-xl bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 ring-1 ring-rose-500/30 dark:text-rose-300"
+              className="rounded-pill border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-xs font-medium text-bad"
             >
               {error}
             </div>
@@ -149,9 +149,9 @@ export function ClientFormModal({
           <div>
             <label
               htmlFor="client-name"
-              className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Razón social / Nombre <span className="text-rose-500">*</span>
+              Razón social / Nombre <span className="text-bad">*</span>
             </label>
             <input
               id="client-name"
@@ -169,7 +169,7 @@ export function ClientFormModal({
             <div>
               <label
                 htmlFor="client-contact"
-                className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-muted"
               >
                 Nombre de contacto
               </label>
@@ -186,7 +186,7 @@ export function ClientFormModal({
             <div>
               <label
                 htmlFor="client-phone"
-                className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-muted"
               >
                 Teléfono
               </label>
@@ -204,7 +204,7 @@ export function ClientFormModal({
           <div>
             <label
               htmlFor="client-email"
-              className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-muted"
             >
               Correo de contacto (para envío de actas PDF)
             </label>
@@ -221,7 +221,7 @@ export function ClientFormModal({
           <div>
             <label
               htmlFor="client-address"
-              className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-muted"
             >
               Dirección / Sede
             </label>
@@ -230,24 +230,24 @@ export function ClientFormModal({
               rows={2}
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Calle, número, colonia, ciudad..."
+              placeholder="Calle, número, colonia, ciudad…"
               className="field-input resize-y"
             />
           </div>
 
           {isEdit && (
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-pill border border-rule bg-paper-3 px-3.5 py-2.5 text-xs font-medium text-ink-2">
               <input
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                className="h-4 w-4 rounded border-rule-2 accent-accent"
               />
               <span>Cliente activo (visible para que los técnicos registren nuevas bitácoras)</span>
             </label>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-2.5 border-t border-rule pt-4">
             <button
               type="button"
               onClick={onClose}
@@ -259,8 +259,8 @@ export function ClientFormModal({
             <button type="submit" disabled={saving} className="btn-primary">
               {saving ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Guardando...</span>
+                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                  <span>Guardando…</span>
                 </>
               ) : (
                 <>

@@ -10,7 +10,7 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from logs.models import Client, Organization, ServiceLog, User
+from logs.models import Client, Organization, ServiceAssignment, ServiceLog, User
 
 
 def make_test_image(name="test.png", fmt="PNG"):
@@ -442,3 +442,291 @@ class BitacoraAPITests(APITestCase):
             r_local.data["signature_image"].startswith("http://localhost:8080/media/"),
             f"URL inesperada en localhost HTTP: {r_local.data['signature_image']}",
         )
+
+    def test_admin_user_management_and_technician_forbidden(self):
+        # TECHNICIAN no puede listar, crear, modificar ni restablecer contraseñas
+        self.authenticate("tech_a")
+        self.assertEqual(
+            self.client.get("/api/v1/users/").status_code, status.HTTP_403_FORBIDDEN
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/users/",
+                {
+                    "username": "nuevo_no_auth",
+                    "password": "password123",
+                    "role": "TECHNICIAN",
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/users/{self.tech_a2.id}/",
+                {"is_active": False},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/users/{self.tech_a2.id}/reset-password/",
+                {"password": "newpassword123"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # ADMIN lista solo usuarios de su propia organización
+        self.authenticate("admin_a")
+        r_list = self.client.get("/api/v1/users/")
+        self.assertEqual(r_list.status_code, status.HTTP_200_OK)
+        usernames = {u["username"] for u in r_list.data}
+        self.assertEqual(usernames, {"admin_a", "tech_a", "tech_a2"})
+        self.assertNotIn("tech_b", usernames)
+
+        # ADMIN crea un TECHNICIAN dentro de su organización
+        r_create_tech = self.client.post(
+            "/api/v1/users/",
+            {
+                "username": "tech_nuevo",
+                "email": "tech_nuevo@orgalpha.demo",
+                "first_name": "Elena",
+                "last_name": "Torres",
+                "password": "techpass123",
+                "role": User.Role.TECHNICIAN,
+            },
+            format="json",
+        )
+        self.assertEqual(r_create_tech.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_create_tech.data["role"], User.Role.TECHNICIAN)
+        created_tech = User.objects.get(pk=r_create_tech.data["id"])
+        self.assertEqual(created_tech.organization_id, self.org_a.id)
+        self.assertFalse(created_tech.is_staff)
+        self.assertFalse(created_tech.is_superuser)
+
+        # ADMIN crea otro ADMIN dentro de su organización
+        r_create_admin = self.client.post(
+            "/api/v1/users/",
+            {
+                "username": "admin_nuevo",
+                "email": "admin_nuevo@orgalpha.demo",
+                "first_name": "Roberto",
+                "last_name": "Vega",
+                "password": "adminpass123",
+                "role": User.Role.ADMIN,
+            },
+            format="json",
+        )
+        self.assertEqual(r_create_admin.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_create_admin.data["role"], User.Role.ADMIN)
+        created_admin = User.objects.get(pk=r_create_admin.data["id"])
+        self.assertEqual(created_admin.organization_id, self.org_a.id)
+
+        # ADMIN no puede modificar un usuario de otra organización
+        r_cross_tenant = self.client.patch(
+            f"/api/v1/users/{self.tech_b.id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(r_cross_tenant.status_code, status.HTTP_404_NOT_FOUND)
+
+        # ADMIN no puede desactivarse a sí mismo
+        r_self_deactivate = self.client.patch(
+            f"/api/v1/users/{self.admin_a.id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(r_self_deactivate.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # ADMIN restablece la contraseña del nuevo técnico y puede iniciar sesión con la nueva clave
+        r_reset = self.client.post(
+            f"/api/v1/users/{created_tech.id}/reset-password/",
+            {"password": "nuevaClave2026"},
+            format="json",
+        )
+        self.assertEqual(r_reset.status_code, status.HTTP_200_OK)
+        self.authenticate("tech_nuevo", "nuevaClave2026")
+
+        # ADMIN desactiva al técnico creado
+        self.authenticate("admin_a")
+        r_deactivate = self.client.patch(
+            f"/api/v1/users/{created_tech.id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(r_deactivate.status_code, status.HTTP_200_OK)
+        self.assertFalse(r_deactivate.data["is_active"])
+
+    def test_service_assignments_permissions_visibility_and_log_link(self):
+        # ADMIN crea una asignación para Cliente A -> Técnico A
+        self.authenticate("admin_a")
+        scheduled = (timezone.now() + timezone.timedelta(hours=3)).isoformat()
+        r_create = self.client.post(
+            "/api/v1/assignments/",
+            {
+                "client": str(self.client_a.id),
+                "technician": str(self.tech_a.id),
+                "service_type": ServiceLog.ServiceType.PREVENTIVE,
+                "title": "Mantenimiento preventivo de servidores",
+                "summary": "Revisar UPS, limpieza interna y respaldos.",
+                "location_notes": "Torre Norte, Piso 4, Site Principal",
+                "scheduled_for": scheduled,
+                "equipment_info": {"brand": "Dell", "model": "PowerEdge R740"},
+            },
+            format="json",
+        )
+        self.assertEqual(r_create.status_code, status.HTTP_201_CREATED)
+        assignment_id = r_create.data["id"]
+        self.assertEqual(r_create.data["status"], ServiceAssignment.Status.PENDING)
+        self.assertEqual(r_create.data["client_name"], "Cliente Alpha")
+        self.assertEqual(r_create.data["technician_name"], "Carlos Uno")
+
+        # ADMIN crea otra asignación para Técnico A2
+        r_create_2 = self.client.post(
+            "/api/v1/assignments/",
+            {
+                "client": str(self.client_a.id),
+                "technician": str(self.tech_a2.id),
+                "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                "title": "Revisión de enlace de red",
+                "location_notes": "Planta Baja, Recepción",
+            },
+            format="json",
+        )
+        self.assertEqual(r_create_2.status_code, status.HTTP_201_CREATED)
+        assignment_2_id = r_create_2.data["id"]
+
+        # ADMIN no puede asignar cliente ni técnico de otra organización
+        r_bad_client = self.client.post(
+            "/api/v1/assignments/",
+            {
+                "client": str(self.client_b.id),
+                "technician": str(self.tech_a.id),
+                "title": "Cross tenant client",
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_client.status_code, status.HTTP_400_BAD_REQUEST)
+
+        r_bad_tech = self.client.post(
+            "/api/v1/assignments/",
+            {
+                "client": str(self.client_a.id),
+                "technician": str(self.tech_b.id),
+                "title": "Cross tenant tech",
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_tech.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # TECHNICIAN solo ve sus propias asignaciones
+        self.authenticate("tech_a")
+        r_tech_list = self.client.get("/api/v1/assignments/")
+        self.assertEqual(r_tech_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [item["id"] for item in r_tech_list.data["results"]], [assignment_id]
+        )
+
+        # TECHNICIAN no puede ver la asignación de otro técnico ni crear asignaciones
+        self.assertEqual(
+            self.client.get(f"/api/v1/assignments/{assignment_2_id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/assignments/",
+                {
+                    "client": str(self.client_a.id),
+                    "technician": str(self.tech_a.id),
+                    "title": "Auto-asignación prohibida",
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # TECHNICIAN no puede reasignar ni modificar título, pero sí actualizar estado a IN_PROGRESS
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/assignments/{assignment_id}/",
+                {"technician": str(self.tech_a2.id)},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        r_in_progress = self.client.patch(
+            f"/api/v1/assignments/{assignment_id}/",
+            {"status": ServiceAssignment.Status.IN_PROGRESS},
+            format="json",
+        )
+        self.assertEqual(r_in_progress.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            r_in_progress.data["status"], ServiceAssignment.Status.IN_PROGRESS
+        )
+
+        # TECHNICIAN no puede cancelar su asignación
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/assignments/{assignment_id}/",
+                {"status": ServiceAssignment.Status.CANCELLED},
+                format="json",
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # TECHNICIAN no puede vincular una bitácora a la asignación de otro técnico
+        bad_log_id = str(uuid.uuid4())
+        r_bad_link = self.client.put(
+            f"/api/v1/service-logs/{bad_log_id}/",
+            {
+                "id": bad_log_id,
+                "client": str(self.client_a.id),
+                "assignment": assignment_2_id,
+                "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                "findings": "Intento vinculación ajena",
+                "started_at": timezone.now().isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_link.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # TECHNICIAN registra bitácora vinculada a su asignación vía PUT idempotente -> COMPLETED
+        log_id = str(uuid.uuid4())
+        log_payload = {
+            "id": log_id,
+            "client": str(self.client_a.id),
+            "assignment": assignment_id,
+            "service_type": ServiceLog.ServiceType.PREVENTIVE,
+            "equipment_info": {"brand": "Dell", "model": "PowerEdge R740"},
+            "checklist": [{"label": "Limpieza interna", "checked": True}],
+            "findings": "Servidores operativos, polvo moderado",
+            "work_done": "Limpieza completa y validación de UPS",
+            "status": ServiceLog.Status.SYNCED,
+            "started_at": timezone.now().isoformat(),
+        }
+        r_log = self.client.put(
+            f"/api/v1/service-logs/{log_id}/", log_payload, format="json"
+        )
+        self.assertEqual(r_log.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(str(r_log.data["assignment"]), assignment_id)
+        self.assertEqual(
+            r_log.data["assignment_title"], "Mantenimiento preventivo de servidores"
+        )
+
+        # Verificar que la asignación pasó a COMPLETED y referencia la bitácora
+        r_assign_after = self.client.get(f"/api/v1/assignments/{assignment_id}/")
+        self.assertEqual(r_assign_after.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            r_assign_after.data["status"], ServiceAssignment.Status.COMPLETED
+        )
+        self.assertEqual(r_assign_after.data["latest_service_log_id"], log_id)
+
+        # Reintento idempotente mantiene COMPLETED sin errores
+        r_log_retry = self.client.put(
+            f"/api/v1/service-logs/{log_id}/", log_payload, format="json"
+        )
+        self.assertEqual(r_log_retry.status_code, status.HTTP_200_OK)
+        assignment_obj = ServiceAssignment.objects.get(pk=assignment_id)
+        self.assertEqual(assignment_obj.status, ServiceAssignment.Status.COMPLETED)

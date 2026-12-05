@@ -13,9 +13,10 @@ from rest_framework.response import Response
 
 from reports.tasks import process_closed_service_log, render_service_log_pdf
 
-from .models import Client, ServiceLog, ServicePhoto, User
+from .models import Client, ServiceAssignment, ServiceLog, ServicePhoto, User
 from .permissions import (
     HasOrganization,
+    IsAdminOrAssignedTechnician,
     IsAdminOrOwnerTechnician,
     IsOrganizationAdmin,
     IsOrganizationAdminOrReadOnly,
@@ -23,10 +24,14 @@ from .permissions import (
 )
 from .serializers import (
     ClientSerializer,
+    OrganizationUserCreateSerializer,
     OrganizationUserSerializer,
+    OrganizationUserUpdateSerializer,
+    ServiceAssignmentSerializer,
     ServiceLogSerializer,
     ServicePhotoSerializer,
     SignatureUploadSerializer,
+    UserResetPasswordSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,6 +62,44 @@ def _parse_optional_uuid(raw_value: str | None) -> uuid.UUID | None:
         return uuid.UUID(str(raw_value))
     except (ValueError, TypeError):
         return None
+
+
+def _sync_assignment_status_from_log(service_log: ServiceLog) -> None:
+    """
+    Actualiza de forma idempotente el estado de la asignación vinculada a una bitácora:
+    - Si la bitácora está SYNCED, SIGNED o CLOSED -> COMPLETED.
+    - Si la bitácora está DRAFT y la asignación estaba PENDING -> IN_PROGRESS.
+    - No sobreescribe asignaciones CANCELLED.
+    """
+    if not service_log.assignment_id:
+        return
+    assignment = (
+        ServiceAssignment.objects.filter(
+            pk=service_log.assignment_id,
+            organization_id=service_log.organization_id,
+        )
+        .only("id", "status")
+        .first()
+    )
+    if assignment is None or assignment.status == ServiceAssignment.Status.CANCELLED:
+        return
+
+    target_status = None
+    if service_log.status in (
+        ServiceLog.Status.SYNCED,
+        ServiceLog.Status.SIGNED,
+        ServiceLog.Status.CLOSED,
+    ):
+        target_status = ServiceAssignment.Status.COMPLETED
+    elif (
+        service_log.status == ServiceLog.Status.DRAFT
+        and assignment.status == ServiceAssignment.Status.PENDING
+    ):
+        target_status = ServiceAssignment.Status.IN_PROGRESS
+
+    if target_status and assignment.status != target_status:
+        assignment.status = target_status
+        assignment.save(update_fields=["status", "updated_at"])
 
 
 class ClientViewSet(viewsets.ModelViewSet):
@@ -100,6 +143,127 @@ class OrganizationTechnicianViewSet(viewsets.ReadOnlyModelViewSet):
         ).order_by("first_name", "last_name", "username")
 
 
+class OrganizationUserManagementViewSet(viewsets.ModelViewSet):
+    """
+    Gestión de usuarios y roles dentro de la organización (uso exclusivo de ADMIN).
+    Permite listar, crear (TECHNICIAN/ADMIN), actualizar (rol/perfil/is_active) y restablecer contraseña.
+    """
+
+    permission_classes = [IsAuthenticated, HasOrganization, IsOrganizationAdmin]
+    http_method_names = ["get", "post", "patch", "head", "options"]
+    pagination_class = None
+    search_fields = ["username", "first_name", "last_name", "email"]
+    ordering_fields = ["username", "first_name", "role", "is_active", "date_joined"]
+
+    def get_queryset(self):
+        qs = User.objects.filter(
+            organization=self.request.user.organization
+        ).order_by("first_name", "last_name", "username")
+
+        role_param = self.request.query_params.get("role")
+        if role_param in (User.Role.ADMIN, User.Role.TECHNICIAN):
+            qs = qs.filter(role=role_param)
+
+        is_active_param = self.request.query_params.get("is_active")
+        if is_active_param is not None:
+            normalized = is_active_param.strip().lower()
+            if normalized in ("true", "1", "yes"):
+                qs = qs.filter(is_active=True)
+            elif normalized in ("false", "0", "no"):
+                qs = qs.filter(is_active=False)
+
+        return qs
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return OrganizationUserCreateSerializer
+        if self.action in ("update", "partial_update"):
+            return OrganizationUserUpdateSerializer
+        if self.action == "reset_password":
+            return UserResetPasswordSerializer
+        return OrganizationUserSerializer
+
+    @action(detail=True, methods=["post"], url_path="reset-password")
+    def reset_password(self, request, pk=None):
+        """POST /api/v1/users/{id}/reset-password/ — Restablece la contraseña de un usuario de la organización."""
+        target_user = self.get_object()
+        serializer = UserResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        target_user.set_password(serializer.validated_data["password"])
+        target_user.save(update_fields=["password"])
+        return Response(
+            {"detail": "Contraseña actualizada correctamente."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class ServiceAssignmentViewSet(viewsets.ModelViewSet):
+    """
+    Asignación de servicios de clientes a técnicos dentro de la organización:
+    - ADMIN: crea, lista, filtra, edita, reasigna o cancela asignaciones de su organización.
+    - TECHNICIAN: consulta sus propias asignaciones y actualiza su estado operativo (IN_PROGRESS / COMPLETED).
+    """
+
+    serializer_class = ServiceAssignmentSerializer
+    permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrAssignedTechnician]
+    search_fields = [
+        "title",
+        "summary",
+        "location_notes",
+        "client__name",
+        "client__address",
+        "technician__username",
+        "technician__first_name",
+        "technician__last_name",
+    ]
+    ordering_fields = ["scheduled_for", "created_at", "updated_at", "status"]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = (
+            ServiceAssignment.objects.filter(organization=user.organization)
+            .select_related("client", "technician", "created_by")
+            .prefetch_related("service_logs")
+        )
+
+        if not is_org_admin(user):
+            qs = qs.filter(technician=user)
+        else:
+            technician_param = _parse_optional_uuid(
+                self.request.query_params.get("technician")
+            )
+            if technician_param:
+                qs = qs.filter(technician_id=technician_param)
+
+        status_param = self.request.query_params.get("status")
+        if status_param:
+            qs = qs.filter(status=status_param)
+
+        client_param = _parse_optional_uuid(self.request.query_params.get("client"))
+        if client_param:
+            qs = qs.filter(client_id=client_param)
+
+        service_type_param = self.request.query_params.get("service_type")
+        if service_type_param:
+            qs = qs.filter(service_type=service_type_param)
+
+        date_from = parse_date(self.request.query_params.get("date_from") or "")
+        if date_from:
+            qs = qs.filter(scheduled_for__date__gte=date_from)
+
+        date_to = parse_date(self.request.query_params.get("date_to") or "")
+        if date_to:
+            qs = qs.filter(scheduled_for__date__lte=date_to)
+
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(
+            organization=self.request.user.organization,
+            created_by=self.request.user,
+        )
+
+
 class ServiceLogViewSet(viewsets.ModelViewSet):
     serializer_class = ServiceLogSerializer
     permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrOwnerTechnician]
@@ -110,7 +274,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         user = self.request.user
         qs = (
             ServiceLog.objects.filter(organization=user.organization)
-            .select_related("client", "technician", "organization")
+            .select_related("client", "technician", "organization", "assignment")
             .prefetch_related("photos")
         )
 
@@ -131,6 +295,12 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         client_param = _parse_optional_uuid(self.request.query_params.get("client"))
         if client_param:
             qs = qs.filter(client_id=client_param)
+
+        assignment_param = _parse_optional_uuid(
+            self.request.query_params.get("assignment")
+        )
+        if assignment_param:
+            qs = qs.filter(assignment_id=assignment_param)
 
         service_type_param = self.request.query_params.get("service_type")
         if service_type_param:
@@ -188,6 +358,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
                 )
                 serializer.is_valid(raise_exception=True)
                 updated = serializer.save()
+                _sync_assignment_status_from_log(updated)
                 if (
                     previous_status != ServiceLog.Status.CLOSED
                     and updated.status == ServiceLog.Status.CLOSED
@@ -201,6 +372,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
             organization=request.user.organization,
             technician=request.user,
         )
+        _sync_assignment_status_from_log(created)
         if created.status == ServiceLog.Status.CLOSED:
             _enqueue_closed_service_log(created.id)
         headers = self.get_success_headers(serializer.data)
@@ -237,6 +409,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
                     organization=request.user.organization,
                     technician=request.user,
                 )
+                _sync_assignment_status_from_log(created)
                 if created.status == ServiceLog.Status.CLOSED:
                     _enqueue_closed_service_log(created.id)
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -246,6 +419,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         updated = serializer.save()
+        _sync_assignment_status_from_log(updated)
         if (
             previous_status != ServiceLog.Status.CLOSED
             and updated.status == ServiceLog.Status.CLOSED
@@ -352,6 +526,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         service_log.save(
             update_fields=["signature_image", "signed_by_name", "status", "finished_at"]
         )
+        _sync_assignment_status_from_log(service_log)
         _enqueue_closed_service_log(service_log.id)
 
         output = self.get_serializer(service_log)

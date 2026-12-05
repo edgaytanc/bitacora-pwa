@@ -2,14 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   db,
+  mapRemoteAssignmentToLocal,
   mapRemoteClientToLocal,
   type LocalClient,
   type LocalServiceLog,
 } from '../db/indexedDb';
 import {
   extractApiError,
+  fetchAllAssignments,
   fetchAllClients,
   fetchServiceLogs,
+  updateAssignmentStatus,
   uploadServicePhoto,
   uploadServiceSignature,
   upsertServiceLog,
@@ -25,6 +28,7 @@ export interface SyncQueueState {
   lastSyncMessage: string | null;
   syncNow: () => Promise<void>;
   refreshClients: () => Promise<void>;
+  refreshAssignments: () => Promise<void>;
   syncSingleLog: (logId: string) => Promise<void>;
 }
 
@@ -36,6 +40,8 @@ function mapRemoteToLocalLog(remote: RemoteServiceLog): LocalServiceLog {
     clientName: remote.client_name,
     technicianId: remote.technician,
     technicianName: remote.technician_name,
+    assignmentId: remote.assignment ?? null,
+    assignmentTitle: remote.assignment_title ?? null,
     serviceType: remote.service_type,
     equipmentInfo: remote.equipment_info || {},
     checklist: Array.isArray(remote.checklist) ? remote.checklist : [],
@@ -66,14 +72,22 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
   const syncingRef = useRef(false);
 
   const pendingCount =
-    useLiveQuery(
-      () => db.serviceLogs.where('syncStatus').anyOf(['PENDING', 'SYNCING', 'ERROR']).count(),
-      [],
-      0
-    ) ?? 0;
+    useLiveQuery(async () => {
+      const [logCount, assignCount] = await Promise.all([
+        db.serviceLogs.where('syncStatus').anyOf(['PENDING', 'SYNCING', 'ERROR']).count(),
+        db.serviceAssignments.where('syncStatus').anyOf(['PENDING', 'SYNCING', 'ERROR']).count(),
+      ]);
+      return logCount + assignCount;
+    }, [], 0) ?? 0;
 
   const errorCount =
-    useLiveQuery(() => db.serviceLogs.where('syncStatus').equals('ERROR').count(), [], 0) ?? 0;
+    useLiveQuery(async () => {
+      const [logErr, assignErr] = await Promise.all([
+        db.serviceLogs.where('syncStatus').equals('ERROR').count(),
+        db.serviceAssignments.where('syncStatus').equals('ERROR').count(),
+      ]);
+      return logErr + assignErr;
+    }, [], 0) ?? 0;
 
   const refreshClients = useCallback(async () => {
     if (!enabled || !navigator.onLine) return;
@@ -89,6 +103,61 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
         await db.clients.bulkPut(localClients);
       }
     });
+  }, [enabled]);
+
+  const refreshAssignments = useCallback(async () => {
+    if (!enabled || !navigator.onLine) return;
+    const remoteAssignments = await fetchAllAssignments();
+    const remoteIds = new Set(remoteAssignments.map((a) => a.id));
+
+    await db.transaction('rw', db.serviceAssignments, async () => {
+      for (const remote of remoteAssignments) {
+        const existing = await db.serviceAssignments.get(remote.id);
+        // Preservar actualizaciones de estado locales pendientes de sincronización
+        if (existing && existing.syncStatus !== 'SYNCED') {
+          continue;
+        }
+        await db.serviceAssignments.put(mapRemoteAssignmentToLocal(remote));
+      }
+
+      const localSynced = await db.serviceAssignments
+        .where('syncStatus')
+        .equals('SYNCED')
+        .toArray();
+      const staleIds = localSynced
+        .filter((item) => !remoteIds.has(item.id))
+        .map((item) => item.id);
+      if (staleIds.length > 0) {
+        await db.serviceAssignments.bulkDelete(staleIds);
+      }
+    });
+  }, [enabled]);
+
+  const syncPendingAssignments = useCallback(async () => {
+    if (!enabled || !navigator.onLine) return;
+    const pendingAssignments = await db.serviceAssignments
+      .where('syncStatus')
+      .anyOf(['PENDING', 'ERROR', 'SYNCING'])
+      .toArray();
+
+    for (const item of pendingAssignments) {
+      if (!navigator.onLine) break;
+      const targetStatus = item.pendingStatus || item.status;
+      await db.serviceAssignments.update(item.id, {
+        syncStatus: 'SYNCING',
+        syncError: null,
+      });
+      try {
+        const updated = await updateAssignmentStatus(item.id, targetStatus);
+        await db.serviceAssignments.put(mapRemoteAssignmentToLocal(updated));
+      } catch (error) {
+        const message = extractApiError(error, 'Error al sincronizar asignación.');
+        await db.serviceAssignments.update(item.id, {
+          syncStatus: 'ERROR',
+          syncError: message,
+        });
+      }
+    }
   }, [enabled]);
 
   const pullRemoteLogs = useCallback(async () => {
@@ -143,6 +212,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
       const syncedLog = await upsertServiceLog({
         id: log.id,
         client: log.clientId,
+        assignment: log.assignmentId ?? null,
         service_type: log.serviceType,
         equipment_info: log.equipmentInfo,
         checklist: log.checklist,
@@ -254,11 +324,25 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
         }
       }
 
-      // Paso 3: Descargar las bitácoras recientes sincronizadas del servidor
+      // Paso 3: Sincronizar cambios locales de estado en asignaciones
+      try {
+        await syncPendingAssignments();
+      } catch {
+        // Ignorar error global, cada asignación guarda su propio syncError
+      }
+
+      // Paso 4: Descargar las bitácoras recientes sincronizadas del servidor
       try {
         await pullRemoteLogs();
       } catch {
         // Ignorar si falla lectura remota tras subida
+      }
+
+      // Paso 5: Actualizar asignaciones cacheadas offline en IndexedDB
+      try {
+        await refreshAssignments();
+      } catch {
+        // Mantener caché local de asignaciones si falla red
       }
 
       setLastSyncedAt(new Date().toISOString());
@@ -273,7 +357,14 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
       syncingRef.current = false;
       setIsSyncing(false);
     }
-  }, [enabled, pullRemoteLogs, refreshClients, uploadSingleLogInternal]);
+  }, [
+    enabled,
+    pullRemoteLogs,
+    refreshAssignments,
+    refreshClients,
+    syncPendingAssignments,
+    uploadSingleLogInternal,
+  ]);
 
   const syncSingleLog = useCallback(
     async (logId: string) => {
@@ -331,6 +422,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
     lastSyncMessage,
     syncNow,
     refreshClients,
+    refreshAssignments,
     syncSingleLog,
   };
 }

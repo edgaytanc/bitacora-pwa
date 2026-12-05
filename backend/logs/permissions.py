@@ -63,3 +63,27 @@ class IsAdminOrOwnerTechnician(BasePermission):
         if is_org_admin(request.user):
             return True
         return obj.technician_id == request.user.id
+
+
+class IsAdminOrAssignedTechnician(BasePermission):
+    """
+    Controla el acceso a asignaciones de servicio por rol dentro de la organización:
+    - ADMIN: acceso total (crear, listar, editar, reasignar, cancelar) dentro de su organización.
+    - TECHNICIAN: solo lectura y actualización de estado operativo de sus propias asignaciones.
+    """
+
+    message = "No tienes permiso para acceder o modificar esta asignación de servicio."
+
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if request.method in ("POST", "DELETE"):
+            return is_org_admin(request.user)
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        if obj.organization_id != request.user.organization_id:
+            return False
+        if is_org_admin(request.user):
+            return True
+        return obj.technician_id == request.user.id

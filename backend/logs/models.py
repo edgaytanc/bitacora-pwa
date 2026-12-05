@@ -139,6 +139,14 @@ class ServiceLog(models.Model):
         related_name="service_logs",
         verbose_name="Técnico",
     )
+    assignment = models.ForeignKey(
+        "ServiceAssignment",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="service_logs",
+        verbose_name="Asignación de servicio",
+    )
     service_type = models.CharField(
         "Tipo de servicio",
         max_length=20,
@@ -234,3 +242,88 @@ class ServicePhoto(models.Model):
 
     def __str__(self):
         return f"Foto {self.tag} - Bitácora #{self.service_log.correlative}"
+
+
+class ServiceAssignment(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pendiente"
+        IN_PROGRESS = "IN_PROGRESS", "En progreso"
+        COMPLETED = "COMPLETED", "Completada"
+        CANCELLED = "CANCELLED", "Cancelada"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="service_assignments",
+        verbose_name="Organización",
+    )
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.PROTECT,
+        related_name="service_assignments",
+        verbose_name="Cliente",
+    )
+    technician = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="assigned_services",
+        verbose_name="Técnico asignado",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_assignments",
+        verbose_name="Asignado por",
+    )
+    service_type = models.CharField(
+        "Tipo de servicio",
+        max_length=20,
+        choices=ServiceLog.ServiceType.choices,
+        default=ServiceLog.ServiceType.CORRECTIVE,
+    )
+    title = models.CharField("Servicio / Qué atender", max_length=200)
+    summary = models.TextField("Descripción / Instrucciones", blank=True)
+    location_notes = models.TextField("Ubicación / Sede / Referencia", blank=True)
+    scheduled_for = models.DateTimeField(
+        "Fecha y hora programada", null=True, blank=True
+    )
+    equipment_info = models.JSONField(
+        "Información del equipo", default=dict, blank=True
+    )
+    status = models.CharField(
+        "Estado",
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    created_at = models.DateTimeField("Creado el", auto_now_add=True)
+    updated_at = models.DateTimeField("Actualizado el", auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Asignación de servicio"
+        verbose_name_plural = "Asignaciones de servicio"
+        indexes = [
+            models.Index(
+                fields=["organization", "status"],
+                name="logs_assign_org_status_idx",
+            ),
+            models.Index(
+                fields=["organization", "technician", "status"],
+                name="logs_assign_org_tech_st_idx",
+            ),
+            models.Index(
+                fields=["organization", "client"],
+                name="logs_assign_org_client_idx",
+            ),
+            models.Index(
+                fields=["organization", "scheduled_for"],
+                name="logs_assign_org_sched_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title} - {self.client.name} ({self.status})"

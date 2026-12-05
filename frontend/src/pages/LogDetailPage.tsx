@@ -112,6 +112,8 @@ export function LogDetailPage() {
           clientName: remote.client_name,
           technicianId: remote.technician,
           technicianName: remote.technician_name,
+          assignmentId: remote.assignment ?? null,
+          assignmentTitle: remote.assignment_title ?? null,
           serviceType: remote.service_type,
           equipmentInfo: remote.equipment_info || {},
           checklist: remote.checklist || [],
@@ -383,10 +385,10 @@ export function LogDetailPage() {
   if (loadingRemote && !log) {
     return (
       <div className="mx-auto max-w-5xl space-y-4">
-        <div className="surface-card animate-pulse space-y-4 p-6">
-          <div className="h-5 w-32 rounded bg-slate-200 dark:bg-slate-800" />
-          <div className="h-7 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
-          <div className="h-24 w-full rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+        <div className="surface-card space-y-4 p-6">
+          <div className="h-5 w-32 animate-pulse rounded-pill bg-paper-3 motion-reduce:animate-none" />
+          <div className="h-7 w-2/3 animate-pulse rounded-pill bg-paper-3 motion-reduce:animate-none" />
+          <div className="h-24 w-full animate-pulse rounded-card bg-paper-3 motion-reduce:animate-none" />
         </div>
       </div>
     );
@@ -395,18 +397,18 @@ export function LogDetailPage() {
   if (!log) {
     return (
       <div className="surface-card mx-auto max-w-lg space-y-4 p-8 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-pill bg-paper-3 text-muted">
           <FileText className="h-6 w-6" />
         </div>
         <div>
-          <p className="text-base font-bold text-slate-900 dark:text-white">
+          <p className="text-base font-medium text-ink">
             Bitácora no encontrada
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted">
             El registro no existe en caché local o requiere conexión para consultarse.
           </p>
         </div>
-        <button type="button" onClick={() => navigate('/')} className="btn-primary">
+        <button type="button" onClick={() => navigate('/')} className="btn-primary whitespace-nowrap">
           <ArrowLeft className="h-4 w-4" />
           Volver al tablero
         </button>
@@ -435,44 +437,84 @@ export function LogDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+          className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-pill px-2.5 py-1.5 text-sm font-medium text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Bitácoras</span>
         </button>
 
-        <div className="flex items-center gap-2">
-          <span className="rounded-lg bg-indigo-500/10 px-2.5 py-1 font-mono text-xs font-bold text-indigo-700 ring-1 ring-indigo-500/20 dark:text-indigo-300">
-            {log.correlative
-              ? `Folio #${String(log.correlative).padStart(4, '0')}`
-              : 'Pendiente de folio'}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-pill border border-cool/30 bg-cool-soft px-2.5 py-1 text-xs font-medium text-cool">
+            {log.correlative ? (
+              <>
+                <span>Folio</span>
+                <span className="measured">#{String(log.correlative).padStart(4, '0')}</span>
+              </>
+            ) : (
+              <span>Pendiente de folio</span>
+            )}
           </span>
           <LogStatusBadge syncStatus={log.syncStatus} logStatus={log.status} />
+        </div>
+      </div>
+
+      {/* Franja técnica de metadatos (hoja de auditoría) */}
+      <div className="panels grid-cols-2 sm:grid-cols-4">
+        <div className="px-4 py-3">
+          <p className="text-xs text-muted">Folio</p>
+          <p className="mt-1 text-sm font-medium text-ink">
+            {log.correlative ? (
+              <span className="measured">#{String(log.correlative).padStart(4, '0')}</span>
+            ) : (
+              <span className="text-muted">Pendiente</span>
+            )}
+          </p>
+        </div>
+        <div className="px-4 py-3">
+          <p className="text-xs text-muted">Inicio</p>
+          <p className="measured mt-1 text-sm font-medium text-ink">
+            {formatDateTime(log.startedAt)}
+          </p>
+        </div>
+        <div className="px-4 py-3">
+          <p className="text-xs text-muted">Checklist</p>
+          <p className="measured mt-1 text-sm font-medium text-ink">
+            {totalChecklist > 0 ? `${checkedCount}/${totalChecklist} (${checklistPct}%)` : '—'}
+          </p>
+        </div>
+        <div className="px-4 py-3">
+          <p className="text-xs text-muted">Evidencia</p>
+          <p className="mt-1 text-sm font-medium text-ink">
+            <span className="measured">{displayPhotos.length}</span>{' '}
+            <span className="text-xs text-muted">
+              {displayPhotos.length === 1 ? 'foto' : 'fotos'}
+            </span>
+          </p>
         </div>
       </div>
 
       {/* Aviso de sincronización pendiente o con error */}
       {!isSynced && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-medium ring-1 ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-card border px-4 py-3 text-xs ${
             log.syncStatus === 'ERROR'
-              ? 'bg-rose-500/10 text-rose-800 ring-rose-500/30 dark:text-rose-200'
-              : 'bg-amber-500/10 text-amber-900 ring-amber-500/30 dark:text-amber-200'
+              ? 'border-bad/30 bg-bad-soft text-bad'
+              : 'border-accent/30 bg-accent-soft text-accent'
           }`}
         >
           <div className="flex items-start gap-2.5">
             {log.syncStatus === 'ERROR' ? (
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-bad" />
             ) : (
-              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
             )}
             <div>
-              <p className="font-bold">
+              <p className="font-medium">
                 {log.syncStatus === 'ERROR'
                   ? 'Error al sincronizar esta bitácora'
                   : 'Guardada localmente (pendiente de subir al servidor)'}
               </p>
-              {log.syncError && <p className="mt-0.5 opacity-90">{log.syncError}</p>}
+              {log.syncError && <p className="mt-0.5 text-ink-2">{log.syncError}</p>}
             </div>
           </div>
 
@@ -481,10 +523,12 @@ export function LogDetailPage() {
               type="button"
               onClick={() => void handleRetrySync()}
               disabled={isSyncing}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+              className="btn-primary whitespace-nowrap"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              Reintentar ahora
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin motion-reduce:animate-none' : ''}`}
+              />
+              <span>Reintentar ahora</span>
             </button>
           )}
         </div>
@@ -493,10 +537,10 @@ export function LogDetailPage() {
       {actionMessage && (
         <div
           role="status"
-          className={`rounded-2xl px-4 py-3 text-xs font-semibold ring-1 ${
+          className={`rounded-card border px-4 py-3 text-xs font-medium ${
             actionMessage.type === 'ok'
-              ? 'bg-emerald-500/10 text-emerald-800 ring-emerald-500/30 dark:text-emerald-300'
-              : 'bg-rose-500/10 text-rose-700 ring-rose-500/30 dark:text-rose-300'
+              ? 'border-ok/30 bg-ok-soft text-ok'
+              : 'border-bad/30 bg-bad-soft text-bad'
           }`}
         >
           {actionMessage.text}
@@ -516,10 +560,10 @@ export function LogDetailPage() {
                 ? 'Requiere conexión a internet'
                 : 'Descargar Acta PDF oficial'
           }
-          className="btn-primary flex-1 sm:flex-none sm:px-5"
+          className="btn-primary flex-1 whitespace-nowrap sm:flex-none sm:px-5"
         >
           {downloadingPdf ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
           ) : (
             <Download className="h-4 w-4" />
           )}
@@ -530,10 +574,10 @@ export function LogDetailPage() {
           type="button"
           onClick={() => void handleNotify()}
           disabled={!isSynced || !isOnline || sendingEmail}
-          className="btn-secondary"
+          className="btn-secondary whitespace-nowrap"
         >
           {sendingEmail ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
           ) : (
             <Mail className="h-4 w-4" />
           )}
@@ -546,7 +590,7 @@ export function LogDetailPage() {
               type="button"
               onClick={openEditMode}
               disabled={updatingLog}
-              className="btn-secondary"
+              className="btn-secondary whitespace-nowrap"
             >
               <Edit3 className="h-4 w-4" />
               <span>Editar</span>
@@ -561,9 +605,9 @@ export function LogDetailPage() {
                   setNewSignedByName(log.signedByName || '');
                 }}
                 disabled={updatingLog}
-                className="btn-secondary"
+                className="btn-secondary whitespace-nowrap"
               >
-                <PenTool className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <PenTool className="h-4 w-4 text-ok" />
                 <span>Firmar</span>
               </button>
             )}
@@ -572,10 +616,10 @@ export function LogDetailPage() {
               type="button"
               onClick={() => void handleCloseLog()}
               disabled={updatingLog}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+              className="inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-ok/40 bg-ok-soft px-4 py-2 text-sm font-medium text-ok transition-colors duration-micro hover:border-ok focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
             >
               {updatingLog ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Lock className="h-4 w-4" />
               )}
@@ -587,15 +631,16 @@ export function LogDetailPage() {
 
       {/* Panel inline de edición offline-first */}
       {isEditing && canModifyLog && (
-        <section className="surface-card space-y-4 border-indigo-200 p-5 dark:border-indigo-500/30">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+        <section className="surface-card space-y-4 border-accent/40 p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-ink">
               Editar diagnóstico y trabajo realizado
             </h2>
             <button
               type="button"
               onClick={() => setIsEditing(false)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Cerrar edición"
+              className="rounded-pill p-1.5 text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <X className="h-4 w-4" />
             </button>
@@ -605,7 +650,7 @@ export function LogDetailPage() {
             <div>
               <label
                 htmlFor="edit-findings"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-ink-2"
               >
                 Diagnóstico / Hallazgos *
               </label>
@@ -621,7 +666,7 @@ export function LogDetailPage() {
             <div>
               <label
                 htmlFor="edit-work-done"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-ink-2"
               >
                 Trabajo realizado
               </label>
@@ -640,7 +685,7 @@ export function LogDetailPage() {
               type="button"
               onClick={() => setIsEditing(false)}
               disabled={updatingLog}
-              className="btn-secondary"
+              className="btn-secondary whitespace-nowrap"
             >
               Cancelar
             </button>
@@ -648,9 +693,13 @@ export function LogDetailPage() {
               type="button"
               onClick={() => void handleSaveEdit()}
               disabled={updatingLog}
-              className="btn-primary"
+              className="btn-primary whitespace-nowrap"
             >
-              {updatingLog ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {updatingLog ? (
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
               <span>Guardar cambios</span>
             </button>
           </div>
@@ -659,15 +708,16 @@ export function LogDetailPage() {
 
       {/* Panel inline de firma táctil */}
       {showSignPanel && canModifyLog && !signatureSrc && (
-        <section className="surface-card space-y-4 border-emerald-200 p-5 dark:border-emerald-500/30">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+        <section className="surface-card space-y-4 border-ok/40 p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-ink">
               Capturar firma de conformidad
             </h2>
             <button
               type="button"
               onClick={() => setShowSignPanel(false)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Cerrar panel de firma"
+              className="rounded-pill p-1.5 text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <X className="h-4 w-4" />
             </button>
@@ -685,7 +735,7 @@ export function LogDetailPage() {
               type="button"
               onClick={() => setShowSignPanel(false)}
               disabled={updatingLog}
-              className="btn-secondary"
+              className="btn-secondary whitespace-nowrap"
             >
               Cancelar
             </button>
@@ -693,9 +743,13 @@ export function LogDetailPage() {
               type="button"
               onClick={() => void handleSaveSignature()}
               disabled={updatingLog}
-              className="btn-primary"
+              className="btn-primary whitespace-nowrap"
             >
-              {updatingLog ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenTool className="h-4 w-4" />}
+              {updatingLog ? (
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <PenTool className="h-4 w-4" />
+              )}
               <span>Guardar firma</span>
             </button>
           </div>
@@ -706,35 +760,45 @@ export function LogDetailPage() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Columna principal (ficha técnica) */}
         <article className="surface-card space-y-6 p-5 sm:p-6 lg:col-span-8">
-          <div className="border-b border-slate-100 pb-4 dark:border-slate-800">
+          <div className="border-b border-rule pb-4">
             <div className="flex flex-wrap items-center gap-2">
               <ServiceTypeBadge type={log.serviceType} />
+              {log.assignmentTitle && (
+                <span className="inline-flex items-center gap-1 rounded border border-cool/30 bg-cool-soft px-2 py-0.5 text-xs font-medium text-cool">
+                  Asignación: {log.assignmentTitle}
+                </span>
+              )}
             </div>
-            <h1 className="mt-2.5 text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="mt-2.5 text-xl font-medium tracking-[-0.02em] text-ink">
               {log.clientName}
             </h1>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Iniciado el {formatDateTime(log.startedAt)}
-              {log.technicianName ? ` · Técnico: ${log.technicianName}` : ''}
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+              <span>
+                Iniciado el{' '}
+                <span className="measured text-ink-2">{formatDateTime(log.startedAt)}</span>
+              </span>
+              {log.technicianName && (
+                <span>
+                  Técnico: <span className="text-ink-2">{log.technicianName}</span>
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Datos del equipo */}
           {equipmentEntries.length > 0 && (
             <div className="space-y-2.5">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <Cpu className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+              <h2 className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                <Cpu className="h-4 w-4 text-cool" />
                 Equipo intervenido
               </h2>
-              <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/70 bg-slate-50/80 p-3.5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="panels grid-cols-1 sm:grid-cols-2">
                 {equipmentEntries.map((item) => (
-                  <div key={item.label} className="space-y-0.5">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      {item.label}
-                    </p>
+                  <div key={item.label} className="space-y-0.5 px-3.5 py-2.5">
+                    <p className="text-xs text-muted">{item.label}</p>
                     <p
-                      className={`text-xs font-bold text-slate-900 dark:text-slate-100 ${
-                        item.mono ? 'font-mono' : ''
+                      className={`text-sm font-medium text-ink ${
+                        item.mono ? 'measured' : ''
                       }`}
                     >
                       {item.value}
@@ -747,21 +811,21 @@ export function LogDetailPage() {
 
           {/* Hallazgos y trabajo realizado */}
           <div className="space-y-4">
-            <div className="rounded-2xl border border-slate-200/70 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="rounded-pill bg-paper-3 p-4">
+              <h2 className="text-sm font-medium text-ink">
                 Diagnóstico / Hallazgos
               </h2>
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-800 dark:text-slate-200">
+              <p className="mt-2 max-w-[65ch] whitespace-pre-wrap text-sm leading-relaxed text-ink-2">
                 {log.findings}
               </p>
             </div>
 
             {log.workDone && (
-              <div className="rounded-2xl border border-slate-200/70 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="rounded-pill bg-paper-3 p-4">
+                <h2 className="text-sm font-medium text-ink">
                   Trabajo realizado
                 </h2>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-800 dark:text-slate-200">
+                <p className="mt-2 max-w-[65ch] whitespace-pre-wrap text-sm leading-relaxed text-ink-2">
                   {log.workDone}
                 </p>
               </div>
@@ -770,37 +834,37 @@ export function LogDetailPage() {
 
           {/* Checklist auditado */}
           {totalChecklist > 0 && (
-            <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
+            <div className="space-y-3 border-t border-rule pt-5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <h2 className="text-sm font-medium text-ink">
                   Checklist auditado
                 </h2>
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <span className="measured rounded border border-ok/30 bg-ok-soft px-2 py-0.5 text-xs font-medium text-ok">
                   {checkedCount}/{totalChecklist} ({checklistPct}%)
                 </span>
               </div>
 
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-3">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  className="h-full rounded-full bg-ok"
                   style={{ width: `${checklistPct}%` }}
                 />
               </div>
 
-              <ul className="space-y-2">
+              <ul className="space-y-1.5">
                 {log.checklist.map((item, idx) => (
                   <li
                     key={`${item.label}-${idx}`}
-                    className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm ${
+                    className={`flex items-center gap-2.5 rounded-pill border px-3 py-2 text-sm ${
                       item.checked
-                        ? 'bg-emerald-500/5 text-slate-900 dark:text-slate-100'
-                        : 'text-slate-400 dark:text-slate-500'
+                        ? 'border-rule bg-paper-3 text-ink'
+                        : 'border-transparent text-muted'
                     }`}
                   >
                     {item.checked ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-ok" />
                     ) : (
-                      <Circle className="h-4 w-4 shrink-0 text-slate-300 dark:text-slate-600" />
+                      <Circle className="h-4 w-4 shrink-0 text-rule-2" />
                     )}
                     <span className={item.checked ? 'font-medium' : 'line-through'}>
                       {item.label}
@@ -813,33 +877,34 @@ export function LogDetailPage() {
 
           {/* Galería de evidencia fotográfica */}
           {displayPhotos.length > 0 && (
-            <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <Camera className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                Evidencia fotográfica ({displayPhotos.length})
+            <div className="space-y-3 border-t border-rule pt-5">
+              <h2 className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                <Camera className="h-4 w-4 text-accent" />
+                <span>Evidencia fotográfica</span>
+                <span className="measured text-xs text-muted">({displayPhotos.length})</span>
               </h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {displayPhotos.map((photo) => (
                   <figure
                     key={photo.id}
-                    className="group overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50 transition-all hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-950/60"
+                    className="overflow-hidden rounded-pill bg-paper-3 ring-1 ring-rule transition-colors duration-micro hover:ring-rule-2"
                   >
                     <button
                       type="button"
                       onClick={() => setLightboxPhoto(photo)}
-                      className="relative block aspect-[4/3] w-full overflow-hidden bg-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      className="relative block aspect-[4/3] w-full overflow-hidden bg-paper-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                     >
                       <img
                         src={photo.url}
                         alt={photo.caption || PHOTO_TAG_LABELS[photo.tag]}
-                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        className="h-full w-full object-cover"
                       />
-                      <span className="absolute left-2 top-2 rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
+                      <span className="absolute left-2 top-2 rounded border border-rule bg-paper-2/95 px-2 py-0.5 text-xs font-medium text-ink">
                         {PHOTO_TAG_LABELS[photo.tag]}
                       </span>
                     </button>
                     {photo.caption && (
-                      <figcaption className="p-2.5 text-xs text-slate-600 dark:text-slate-300">
+                      <figcaption className="border-t border-rule bg-paper-2 p-2.5 text-xs text-ink-2">
                         {photo.caption}
                       </figcaption>
                     )}
@@ -851,14 +916,14 @@ export function LogDetailPage() {
 
           {/* Firma de conformidad */}
           {(signatureSrc || log.signedByName) && (
-            <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <PenTool className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <div className="space-y-3 border-t border-rule pt-5">
+              <h2 className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                <PenTool className="h-4 w-4 text-ok" />
                 Firma de conformidad
               </h2>
-              <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="overflow-hidden rounded-pill bg-paper-2 ring-1 ring-rule">
                 {signatureSrc && (
-                  <div className="bg-white p-4 text-center">
+                  <div className="bg-signature-canvas p-4 text-center">
                     <img
                       src={signatureSrc}
                       alt="Firma del cliente"
@@ -867,11 +932,11 @@ export function LogDetailPage() {
                   </div>
                 )}
                 {log.signedByName && (
-                  <div className="border-t border-slate-200/80 px-4 py-2.5 text-center dark:border-slate-800">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  <div className="border-t border-rule bg-paper-2 px-4 py-2.5 text-center">
+                    <p className="text-sm font-medium text-ink">
                       {log.signedByName}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-muted">
                       Recibió de conformidad
                     </p>
                   </div>
@@ -884,48 +949,48 @@ export function LogDetailPage() {
         {/* Columna lateral: Auditoría y trazabilidad */}
         <aside className="space-y-4 lg:col-span-4">
           <div className="surface-card space-y-4 p-5">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-              <CalendarClock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <h2 className="flex items-center gap-2 text-sm font-medium text-ink">
+              <CalendarClock className="h-4 w-4 text-cool" />
               Trazabilidad del Servicio
             </h2>
 
             <dl className="space-y-3 text-xs">
-              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-slate-800">
-                <dt className="text-slate-500 dark:text-slate-400">Inicio</dt>
-                <dd className="text-right font-semibold text-slate-900 dark:text-slate-100">
+              <div className="flex items-start justify-between gap-2 border-b border-rule pb-2.5">
+                <dt className="text-muted">Inicio</dt>
+                <dd className="measured text-right font-medium text-ink">
                   {formatDateTime(log.startedAt)}
                 </dd>
               </div>
 
-              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-slate-800">
-                <dt className="text-slate-500 dark:text-slate-400">Finalización</dt>
-                <dd className="text-right font-semibold text-slate-900 dark:text-slate-100">
+              <div className="flex items-start justify-between gap-2 border-b border-rule pb-2.5">
+                <dt className="text-muted">Finalización</dt>
+                <dd className="measured text-right font-medium text-ink">
                   {formatDateTime(log.finishedAt)}
                 </dd>
               </div>
 
-              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-slate-800">
-                <dt className="text-slate-500 dark:text-slate-400">Sincronización</dt>
-                <dd className="text-right font-semibold text-slate-900 dark:text-slate-100">
+              <div className="flex items-start justify-between gap-2 border-b border-rule pb-2.5">
+                <dt className="text-muted">Sincronización</dt>
+                <dd className="measured text-right font-medium text-ink">
                   {formatDateTime(log.syncedAt)}
                 </dd>
               </div>
 
               {log.technicianName && (
-                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-slate-800">
-                  <dt className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                <div className="flex items-start justify-between gap-2 border-b border-rule pb-2.5">
+                  <dt className="inline-flex items-center gap-1 text-muted">
                     <UserCheck className="h-3.5 w-3.5" />
                     Técnico
                   </dt>
-                  <dd className="text-right font-semibold text-slate-900 dark:text-slate-100">
+                  <dd className="text-right font-medium text-ink">
                     {log.technicianName}
                   </dd>
                 </div>
               )}
 
-              <div className="space-y-1">
-                <dt className="text-slate-500 dark:text-slate-400">UUID del registro</dt>
-                <dd className="break-all rounded-lg bg-slate-100 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+              <div className="space-y-1.5">
+                <dt className="text-muted">UUID del registro</dt>
+                <dd className="measured break-all rounded-pill border border-rule bg-paper-3 px-2.5 py-1.5 text-xs text-ink-2">
                   {log.id}
                 </dd>
               </div>
@@ -941,30 +1006,32 @@ export function LogDetailPage() {
           aria-modal="true"
           aria-label="Vista ampliada de evidencia fotográfica"
           onClick={() => setLightboxPhoto(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-paper/90 p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+            className="surface-card relative max-h-[90vh] w-full max-w-3xl overflow-hidden border-rule-2 bg-paper-2"
           >
             <button
               type="button"
               onClick={() => setLightboxPhoto(null)}
               aria-label="Cerrar vista ampliada"
-              className="absolute right-3 top-3 z-10 rounded-full bg-slate-950/80 p-2 text-white transition hover:bg-slate-800"
+              className="absolute right-3 top-3 z-10 rounded-pill border border-rule bg-paper-2/95 p-2 text-ink transition-colors duration-micro hover:border-rule-2 hover:bg-paper-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <X className="h-5 w-5" />
             </button>
             <img
               src={lightboxPhoto.url}
               alt={lightboxPhoto.caption || PHOTO_TAG_LABELS[lightboxPhoto.tag]}
-              className="max-h-[75vh] w-full bg-black object-contain"
+              className="max-h-[75vh] w-full bg-paper-3 object-contain"
             />
-            <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs text-slate-200">
-              <span className="font-bold text-indigo-300">
+            <div className="flex items-center justify-between gap-3 border-t border-rule bg-paper-2 px-4 py-3 text-xs">
+              <span className="font-medium text-accent">
                 {PHOTO_TAG_LABELS[lightboxPhoto.tag]}
               </span>
-              {lightboxPhoto.caption && <span className="truncate">{lightboxPhoto.caption}</span>}
+              {lightboxPhoto.caption && (
+                <span className="truncate text-ink-2">{lightboxPhoto.caption}</span>
+              )}
             </div>
           </div>
         </div>

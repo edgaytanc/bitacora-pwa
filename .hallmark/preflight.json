@@ -1,0 +1,21 @@
+{
+  "scanned": "2026-12-03",
+  "findings": {
+    "fonts": "Browser/Tailwind default system sans (no custom font imports in frontend/index.html or frontend/tailwind.config.js)",
+    "palette": "Tailwind stock slate + indigo/cyan accent via CSS vars (frontend/src/index.css L6-24) and brand indigo scale (frontend/tailwind.config.js L8-17)",
+    "motion": "Tailwind CSS transitions only (no motion library in frontend/package.json)",
+    "spacing": "Tailwind CSS 3.4.16 default 4pt scale (frontend/tailwind.config.js)",
+    "framework": "React 18.3.1 + Vite 6.0.3 + React Router 6.28.0 + Tailwind CSS 3.4.16 + Dexie offline-first PWA (frontend/package.json L11-32); local dev server not running (frontend/node_modules not installed)"
+  },
+  "preserve": [
+    "React + Vite + Tailwind CSS + Lucide icons + React Router + Dexie wiring",
+    "Light/dark mode switching (ThemeContext + .dark class + index.html theme script)",
+    "All 8 routes, forms, fields, handlers, and Spanish field-service domain copy"
+  ],
+  "introduce": [
+    "Hallmark app-screen design system (tokens.css, base.css, Tailwind token extension)",
+    "Dealt theme palette, typography, surfaces, and density",
+    "Floor gates (no purple-to-blue gradients, no transition-all, no tracked uppercase labels, focus-visible, reduced-motion)",
+    "Recomposed app screens keeping all wiring and content"
+  ]
+}
