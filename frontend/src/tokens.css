@@ -22,14 +22,22 @@
   --color-accent-soft: oklch(93% 0.035 75);
   --color-focus: oklch(52% 0.14 70);
   --color-cool: oklch(48% 0.14 250);
+  --color-cool-ink: oklch(98% 0.005 250);
   --color-cool-soft: oklch(93% 0.030 245);
   --color-ok: oklch(45% 0.13 150);
+  --color-ok-ink: oklch(98% 0.005 150);
   --color-ok-soft: oklch(93% 0.030 150);
   --color-bad: oklch(49% 0.16 25);
+  --color-bad-ink: oklch(98% 0.005 25);
   --color-bad-soft: oklch(94% 0.030 25);
   --color-error: var(--color-bad);
   --color-success: var(--color-ok);
+
+  /* Superficie invariante del lienzo de firma (contraste >= 4.5:1 en claro y oscuro) */
   --color-signature-canvas: oklch(97.2% 0.006 85);
+  --color-signature-ink: oklch(19% 0.010 250);
+  --color-signature-muted: oklch(42% 0.012 250);
+  --color-signature-rule: oklch(68% 0.012 250);
 
   --font-display: "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-body: var(--font-display);
@@ -59,12 +67,20 @@
   --color-accent-soft: oklch(29% 0.05 80);
   --color-focus: oklch(82% 0.15 80);
   --color-cool: oklch(77% 0.12 245);
+  --color-cool-ink: oklch(18% 0.03 245);
   --color-cool-soft: oklch(29% 0.05 245);
   --color-ok: oklch(76% 0.15 150);
+  --color-ok-ink: oklch(18% 0.03 150);
   --color-ok-soft: oklch(24.5% 0.03 150);
   --color-bad: oklch(70% 0.17 25);
+  --color-bad-ink: oklch(18% 0.04 25);
   --color-bad-soft: oklch(24.5% 0.035 25);
   --color-error: var(--color-bad);
   --color-success: var(--color-ok);
+
+  /* Lienzo de firma siempre claro para exportación PNG nítida + texto/guías de alto contraste */
   --color-signature-canvas: oklch(97.2% 0.006 85);
+  --color-signature-ink: oklch(19% 0.010 250);
+  --color-signature-muted: oklch(42% 0.012 250);
+  --color-signature-rule: oklch(68% 0.012 250);
 }

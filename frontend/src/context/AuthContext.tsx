@@ -4,28 +4,37 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { User } from '../types';
-import { fetchMe, loginRequest, onAuthExpired } from '../services/api';
+import { fetchMe, isAbortError, loginRequest, onAuthExpired } from '../services/api';
 import {
+  clearLastOfflineOwnerId,
   clearSession,
   getAccessToken,
+  getLastOfflineOwnerId,
   getRefreshToken,
   getStoredUser,
   saveSession,
+  setLastOfflineOwnerId,
   updateStoredUser,
 } from '../services/authStorage';
 import { clearOfflineData } from '../db/indexedDb';
+
+export type EditableUserProfile = Partial<
+  Pick<User, 'first_name' | 'last_name' | 'email' | 'role'>
+>;
 
 interface AuthContextValue {
   user: User | null;
   isAuthenticated: boolean;
   isAdmin: boolean;
   isTechnician: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, signal?: AbortSignal) => Promise<void>;
   logout: (clearLocalCache?: boolean) => Promise<void>;
+  updateUserProfile: (partial: EditableUserProfile) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -35,43 +44,83 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
     const storedUser = getStoredUser();
     const hasToken = Boolean(getAccessToken() || getRefreshToken());
-    return hasToken && storedUser ? storedUser : null;
+    if (hasToken && storedUser) {
+      if (!getLastOfflineOwnerId()) {
+        setLastOfflineOwnerId(storedUser.id);
+      }
+      return storedUser;
+    }
+    return null;
   });
+
+  const meAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthExpired(() => {
+      meAbortRef.current?.abort();
+      meAbortRef.current = null;
       setUser(null);
     });
     return unsubscribe;
   }, []);
 
-  // Si hay red y sesión guardada, refrescar datos del perfil/organización en segundo plano
+  // Si hay red y sesión guardada (o al recuperar conexión), refrescar perfil/organización con AbortController
   useEffect(() => {
-    if (!user || !navigator.onLine) return;
-    let cancelled = false;
+    const currentUserId = user?.id;
+    if (!currentUserId) {
+      meAbortRef.current?.abort();
+      meAbortRef.current = null;
+      return;
+    }
 
-    fetchMe()
-      .then((freshUser) => {
-        if (!cancelled) {
+    const refreshProfile = () => {
+      if (!navigator.onLine) return;
+      meAbortRef.current?.abort();
+      const controller = new AbortController();
+      meAbortRef.current = controller;
+
+      fetchMe(controller.signal)
+        .then((freshUser) => {
+          if (controller.signal.aborted) return;
           updateStoredUser(freshUser);
+          setLastOfflineOwnerId(freshUser.id);
           setUser(freshUser);
-        }
-      })
-      .catch(() => {
-        // Si falla por red o backend temporalmente no disponible, conservar sesión offline
-      });
+        })
+        .catch((err) => {
+          if (isAbortError(err) || controller.signal.aborted) return;
+          // Si falla por red o backend temporalmente no disponible, conservar sesión offline
+        })
+        .finally(() => {
+          if (meAbortRef.current === controller) {
+            meAbortRef.current = null;
+          }
+        });
+    };
+
+    refreshProfile();
+
+    const handleOnline = () => {
+      refreshProfile();
+    };
+    window.addEventListener('online', handleOnline);
 
     return () => {
-      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+      meAbortRef.current?.abort();
+      meAbortRef.current = null;
     };
   }, [user?.id]);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const previousUser = getStoredUser();
-    const data = await loginRequest(username.trim(), password);
-    if (previousUser && previousUser.id !== data.user.id) {
+  const login = useCallback(async (username: string, password: string, signal?: AbortSignal) => {
+    const previousOwnerId = getLastOfflineOwnerId() || getStoredUser()?.id || null;
+    const data = await loginRequest(username.trim(), password, signal);
+    if (signal?.aborted) return;
+
+    if (previousOwnerId && previousOwnerId !== data.user.id) {
       await clearOfflineData();
+      clearLastOfflineOwnerId();
     }
+
     saveSession({
       accessToken: data.access,
       refreshToken: data.refresh,
@@ -81,11 +130,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async (clearLocalCache = false) => {
+    meAbortRef.current?.abort();
+    meAbortRef.current = null;
     clearSession();
     setUser(null);
     if (clearLocalCache) {
       await clearOfflineData();
+      clearLastOfflineOwnerId();
     }
+  }, []);
+
+  const updateUserProfile = useCallback((partial: EditableUserProfile) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next: User = { ...prev, ...partial };
+      updateStoredUser(next);
+      return next;
+    });
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -96,8 +157,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isTechnician: user?.role === 'TECHNICIAN',
       login,
       logout,
+      updateUserProfile,
     }),
-    [user, login, logout]
+    [user, login, logout, updateUserProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

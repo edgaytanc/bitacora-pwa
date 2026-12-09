@@ -7,6 +7,7 @@ import type {
   LogStatus,
   PhotoTag,
   RemoteServiceAssignment,
+  RemoteServiceLog,
   RemoteServicePhoto,
   ServiceType,
   SyncStatus,
@@ -90,11 +91,41 @@ export interface LocalServiceAssignment {
   updatedAt: string;
 }
 
+export interface LocalDraftPhoto {
+  id: string;
+  blob: Blob;
+  tag: PhotoTag;
+  caption: string;
+  sizeKB: number;
+}
+
+export interface LocalServiceLogDraft {
+  key: string; // 'new' o `assignment:${assignmentId}`
+  step: 1 | 2 | 3;
+  startedAt: string;
+  assignmentId: string | null;
+  selectedClient: LocalClient | null;
+  brand: string;
+  model: string;
+  serial: string;
+  assetTag: string;
+  location: string;
+  serviceType: ServiceType;
+  checklist: ChecklistItem[];
+  findings: string;
+  workDone: string;
+  photos: LocalDraftPhoto[];
+  signedByName: string;
+  signatureBlob?: Blob | null;
+  updatedAt: string;
+}
+
 class BitacoraDatabase extends Dexie {
   clients!: EntityTable<LocalClient, 'id'>;
   serviceLogs!: EntityTable<LocalServiceLog, 'id'>;
   servicePhotos!: EntityTable<LocalServicePhoto, 'id'>;
   serviceAssignments!: EntityTable<LocalServiceAssignment, 'id'>;
+  serviceLogDrafts!: EntityTable<LocalServiceLogDraft, 'key'>;
 
   constructor() {
     super('bitacora_pwa_db');
@@ -109,6 +140,14 @@ class BitacoraDatabase extends Dexie {
       servicePhotos: 'id, serviceLogId, tag, uploaded, createdAt',
       serviceAssignments:
         'id, status, syncStatus, technicianId, clientId, scheduledFor, updatedAt',
+    });
+    this.version(3).stores({
+      clients: 'id, name, updatedAt',
+      serviceLogs: 'id, syncStatus, updatedAt, clientId, startedAt, assignmentId',
+      servicePhotos: 'id, serviceLogId, tag, uploaded, createdAt',
+      serviceAssignments:
+        'id, status, syncStatus, technicianId, clientId, scheduledFor, updatedAt',
+      serviceLogDrafts: 'key, updatedAt',
     });
   }
 }
@@ -177,6 +216,51 @@ export async function upsertLocalAssignment(
   return local;
 }
 
+export function mapRemoteLogToLocal(remote: RemoteServiceLog): LocalServiceLog {
+  return {
+    id: remote.id,
+    correlative: remote.correlative,
+    clientId: remote.client,
+    clientName: remote.client_name,
+    technicianId: remote.technician,
+    technicianName: remote.technician_name,
+    assignmentId: remote.assignment ?? null,
+    assignmentTitle: remote.assignment_title ?? null,
+    serviceType: remote.service_type,
+    equipmentInfo: remote.equipment_info || {},
+    checklist: Array.isArray(remote.checklist) ? remote.checklist : [],
+    findings: remote.findings,
+    workDone: remote.work_done || '',
+    status: remote.status,
+    startedAt: remote.started_at,
+    finishedAt: remote.finished_at,
+    signedByName: remote.signed_by_name || '',
+    signatureUrl: remote.signature_image,
+    signatureUploaded: Boolean(remote.signature_image),
+    remotePhotos: remote.photos || [],
+    syncStatus: 'SYNCED',
+    syncError: null,
+    updatedAt: remote.synced_at || remote.started_at,
+    syncedAt: remote.synced_at,
+  };
+}
+
+export async function getServiceLogDraft(
+  key: string
+): Promise<LocalServiceLogDraft | undefined> {
+  return db.serviceLogDrafts.get(key);
+}
+
+export async function saveServiceLogDraft(
+  draft: LocalServiceLogDraft
+): Promise<void> {
+  await db.serviceLogDrafts.put(draft);
+}
+
+export async function deleteServiceLogDraft(key: string): Promise<void> {
+  await db.serviceLogDrafts.delete(key);
+}
+
 export async function clearOfflineData(): Promise<void> {
   await db.transaction(
     'rw',
@@ -184,11 +268,13 @@ export async function clearOfflineData(): Promise<void> {
     db.serviceLogs,
     db.servicePhotos,
     db.serviceAssignments,
+    db.serviceLogDrafts,
     async () => {
       await db.servicePhotos.clear();
       await db.serviceLogs.clear();
       await db.serviceAssignments.clear();
       await db.clients.clear();
+      await db.serviceLogDrafts.clear();
     }
   );
 }

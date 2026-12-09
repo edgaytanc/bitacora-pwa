@@ -23,7 +23,7 @@ export function ThemeSwitcher({ variant = 'segmented' }: ThemeSwitcherProps) {
         onClick={cycleTheme}
         title={`Tema: ${activeOption.label} (clic para cambiar)`}
         aria-label={`Cambiar tema visual. Actual: ${activeOption.label}`}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-pill border border-rule-2 bg-paper-2 text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink"
+        className="inline-flex h-11 w-11 items-center justify-center rounded-pill border border-rule-2 bg-paper-2 text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
       >
         <ActiveIcon className="h-4 w-4" />
       </button>

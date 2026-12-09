@@ -1,17 +1,43 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import { useSyncQueue, type SyncQueueState } from '../hooks/useSyncQueue';
 
-const SyncContext = createContext<SyncQueueState | null>(null);
+export interface SyncContextValue extends SyncQueueState {
+  syncDrawerOpen: boolean;
+  openSyncDrawer: () => void;
+  closeSyncDrawer: () => void;
+}
+
+const SyncContext = createContext<SyncContextValue | null>(null);
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
   const syncState = useSyncQueue(isAuthenticated);
+  const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
 
-  return <SyncContext.Provider value={syncState}>{children}</SyncContext.Provider>;
+  const openSyncDrawer = useCallback(() => {
+    setSyncDrawerOpen(true);
+  }, []);
+
+  const closeSyncDrawer = useCallback(() => {
+    setSyncDrawerOpen(false);
+  }, []);
+
+  return (
+    <SyncContext.Provider
+      value={{
+        ...syncState,
+        syncDrawerOpen,
+        openSyncDrawer,
+        closeSyncDrawer,
+      }}
+    >
+      {children}
+    </SyncContext.Provider>
+  );
 }
 
-export function useSync(): SyncQueueState {
+export function useSync(): SyncContextValue {
   const ctx = useContext(SyncContext);
   if (!ctx) {
     throw new Error('useSync debe utilizarse dentro de SyncProvider');

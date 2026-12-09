@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SyncProvider } from './context/SyncContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -14,8 +14,9 @@ import { AssignmentsPage } from './pages/AssignmentsPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { isAuthenticated } = useAuth();
+  const location = useLocation();
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
   return children;
 }
@@ -28,53 +29,72 @@ function AdminRoute({ children }: { children: JSX.Element }) {
   return children;
 }
 
+const router = createBrowserRouter([
+  {
+    path: '/login',
+    element: <LoginPage />,
+  },
+  {
+    element: (
+      <ProtectedRoute>
+        <Layout />
+      </ProtectedRoute>
+    ),
+    children: [
+      {
+        path: '/',
+        element: <DashboardPage />,
+      },
+      {
+        path: '/assignments',
+        element: <AssignmentsPage />,
+      },
+      {
+        path: '/new',
+        element: <NewServiceLogPage />,
+      },
+      {
+        path: '/logs/:id',
+        element: <LogDetailPage />,
+      },
+      {
+        path: '/clients',
+        element: (
+          <AdminRoute>
+            <ClientsPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: '/users',
+        element: (
+          <AdminRoute>
+            <UsersPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: '/reports',
+        element: (
+          <AdminRoute>
+            <ExecutiveReportsPage />
+          </AdminRoute>
+        ),
+      },
+    ],
+  },
+  {
+    path: '*',
+    element: <Navigate to="/" replace />,
+  },
+]);
+
 export function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <SyncProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route
-                element={
-                  <ProtectedRoute>
-                    <Layout />
-                  </ProtectedRoute>
-                }
-              >
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/assignments" element={<AssignmentsPage />} />
-                <Route path="/new" element={<NewServiceLogPage />} />
-                <Route path="/logs/:id" element={<LogDetailPage />} />
-                <Route
-                  path="/clients"
-                  element={
-                    <AdminRoute>
-                      <ClientsPage />
-                    </AdminRoute>
-                  }
-                />
-                <Route
-                  path="/users"
-                  element={
-                    <AdminRoute>
-                      <UsersPage />
-                    </AdminRoute>
-                  }
-                />
-                <Route
-                  path="/reports"
-                  element={
-                    <AdminRoute>
-                      <ExecutiveReportsPage />
-                    </AdminRoute>
-                  }
-                />
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </SyncProvider>
       </AuthProvider>
     </ThemeProvider>

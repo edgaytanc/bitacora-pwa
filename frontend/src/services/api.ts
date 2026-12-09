@@ -22,6 +22,7 @@ import {
   clearSession,
   getAccessToken,
   getRefreshToken,
+  setAuthNotice,
   updateTokens,
 } from './authStorage';
 
@@ -46,6 +47,7 @@ export function onAuthExpired(listener: AuthExpiredListener): () => void {
 }
 
 function notifyAuthExpired(): void {
+  setAuthNotice('expired');
   clearSession();
   authExpiredListeners.forEach((listener) => listener());
 }
@@ -91,7 +93,7 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryableRequestConfig | undefined;
 
-    // Nunca cerrar sesión ante errores de red / offline (sin response HTTP)
+    // Nunca cerrar sesión ante errores de red / offline / cancelación (sin response HTTP)
     if (!error.response || !originalRequest) {
       return Promise.reject(error);
     }
@@ -126,60 +128,169 @@ api.interceptors.response.use(
   }
 );
 
+const API_FIELD_LABELS: Record<string, string> = {
+  client: 'Cliente',
+  technician: 'Técnico asignado',
+  title: 'Título del servicio',
+  summary: 'Descripción / Instrucciones',
+  location_notes: 'Ubicación / Referencia',
+  scheduled_for: 'Fecha y hora programada',
+  equipment_info: 'Información del equipo',
+  status: 'Estado de la asignación',
+  findings: 'Diagnóstico / Hallazgos',
+  work_done: 'Trabajo realizado',
+  signed_by_name: 'Nombre de quien firma',
+  signature_image: 'Firma',
+  service_type: 'Tipo de servicio',
+  name: 'Nombre del cliente',
+  contact_name: 'Nombre de contacto',
+  contact_email: 'Correo de contacto',
+  phone: 'Teléfono',
+  address: 'Dirección',
+  image: 'Fotografía',
+  username: 'Nombre de usuario',
+  password: 'Contraseña',
+  email: 'Correo electrónico',
+  first_name: 'Nombre',
+  last_name: 'Apellido',
+  role: 'Rol',
+  is_active: 'Estado de la cuenta',
+  non_field_errors: 'Validación',
+};
+
+function looksLikeHtml(value: string): boolean {
+  const trimmed = value.trim();
+  return (
+    /^<!doctype\s+html/i.test(trimmed) ||
+    /<(?:html|head|body|title|h1|h2|div|p|center|script|style)\b[^>]*>/i.test(trimmed)
+  );
+}
+
+export function isAbortError(error: unknown): boolean {
+  if (axios.isCancel(error)) return true;
+  if (axios.isAxiosError(error) && error.code === 'ERR_CANCELED') return true;
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+function extractPayloadError(status: number, data: unknown): string {
+  if (typeof data === 'string' && data.trim()) {
+    if (looksLikeHtml(data)) {
+      return `El servidor no respondió correctamente (HTTP ${status}). Intenta de nuevo en unos momentos.`;
+    }
+    return data.trim().slice(0, 260);
+  }
+  if (data && typeof data === 'object' && !(data instanceof Blob)) {
+    const record = data as Record<string, unknown>;
+    if (typeof record.detail === 'string' && !looksLikeHtml(record.detail)) {
+      return record.detail;
+    }
+    const firstEntry = Object.entries(record)[0];
+    if (firstEntry) {
+      const [field, value] = firstEntry;
+      const label = API_FIELD_LABELS[field] || field;
+      if (Array.isArray(value) && value.length > 0) {
+        const msg = String(value[0]);
+        return field === 'non_field_errors' ? msg : `${label}: ${msg}`;
+      }
+      if (typeof value === 'string' && !looksLikeHtml(value)) {
+        return field === 'non_field_errors' ? value : `${label}: ${value}`;
+      }
+    }
+  }
+  return `Error del servidor (HTTP ${status}).`;
+}
+
 export function extractApiError(error: unknown, fallback = 'Ocurrió un error inesperado.'): string {
+  if (isAbortError(error)) {
+    return 'Operación cancelada.';
+  }
   if (axios.isAxiosError(error)) {
     if (!error.response) {
       return 'Sin conexión con el servidor. Verifica tu red.';
     }
-    const data = error.response.data as Record<string, unknown> | string | undefined;
-    if (typeof data === 'string' && data.trim()) {
-      return data;
-    }
-    if (data && typeof data === 'object') {
-      if (typeof data.detail === 'string') {
-        return data.detail;
-      }
-      const firstEntry = Object.entries(data)[0];
-      if (firstEntry) {
-        const [field, value] = firstEntry;
-        if (Array.isArray(value) && value.length > 0) {
-          return `${field}: ${String(value[0])}`;
-        }
-        if (typeof value === 'string') {
-          return `${field}: ${value}`;
-        }
-      }
-    }
-    return `Error del servidor (HTTP ${error.response.status}).`;
+    return extractPayloadError(error.response.status, error.response.data);
   }
-  if (error instanceof Error && error.message) {
+  if (error instanceof Error && error.message && !looksLikeHtml(error.message)) {
     return error.message;
   }
   return fallback;
 }
 
+export async function extractBlobApiError(
+  error: unknown,
+  fallback = 'Ocurrió un error inesperado.'
+): Promise<string> {
+  if (isAbortError(error)) {
+    return 'Operación cancelada.';
+  }
+  if (axios.isAxiosError(error)) {
+    if (!error.response) {
+      return 'Sin conexión con el servidor. Verifica tu red.';
+    }
+    const status = error.response.status;
+    const rawData = error.response.data;
+    if (rawData instanceof Blob) {
+      try {
+        const text = (await rawData.text()).trim();
+        if (text) {
+          const isJsonCandidate =
+            rawData.type.toLowerCase().includes('json') ||
+            text.startsWith('{') ||
+            text.startsWith('[');
+          if (isJsonCandidate) {
+            try {
+              const parsed: unknown = JSON.parse(text);
+              return extractPayloadError(status, parsed);
+            } catch {
+              // Caer a interpretación de texto plano si el JSON está truncado
+            }
+          }
+          return extractPayloadError(status, text);
+        }
+      } catch {
+        // Si falla la lectura del Blob, continuar con el mensaje HTTP estándar
+      }
+      return `Error del servidor (HTTP ${status}).`;
+    }
+    return extractPayloadError(status, rawData);
+  }
+  return extractApiError(error, fallback);
+}
+
 // --- Auth ---
 
-export async function loginRequest(username: string, password: string): Promise<LoginResponse> {
-  const { data } = await api.post<LoginResponse>('/auth/login/', { username, password });
+export async function loginRequest(
+  username: string,
+  password: string,
+  signal?: AbortSignal
+): Promise<LoginResponse> {
+  const { data } = await api.post<LoginResponse>(
+    '/auth/login/',
+    { username, password },
+    { signal }
+  );
   return data;
 }
 
-export async function fetchMe(): Promise<User> {
-  const { data } = await api.get<User>('/auth/me/');
+export async function fetchMe(signal?: AbortSignal): Promise<User> {
+  const { data } = await api.get<User>('/auth/me/', { signal });
   return data;
 }
 
 // --- Clients ---
 
-export async function fetchAllClients(): Promise<Client[]> {
+export async function fetchAllClients(signal?: AbortSignal): Promise<Client[]> {
   const clients: Client[] = [];
   let page = 1;
   let hasNext = true;
 
   while (hasNext && page <= 50) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const { data } = await api.get<PaginatedResponse<Client>>('/clients/', {
       params: { page },
+      signal,
     });
     clients.push(...data.results);
     hasNext = Boolean(data.next);
@@ -189,109 +300,147 @@ export async function fetchAllClients(): Promise<Client[]> {
   return clients;
 }
 
-export async function createClient(payload: ClientPayload): Promise<Client> {
-  const { data } = await api.post<Client>('/clients/', payload);
+export async function createClient(
+  payload: ClientPayload,
+  signal?: AbortSignal
+): Promise<Client> {
+  const { data } = await api.post<Client>('/clients/', payload, { signal });
   return data;
 }
 
 export async function updateClient(
   id: string,
-  payload: Partial<ClientPayload>
+  payload: Partial<ClientPayload>,
+  signal?: AbortSignal
 ): Promise<Client> {
-  const { data } = await api.patch<Client>(`/clients/${id}/`, payload);
+  const { data } = await api.patch<Client>(`/clients/${id}/`, payload, { signal });
   return data;
 }
 
-export async function fetchOrganizationTechnicians(): Promise<OrganizationUser[]> {
-  const { data } = await api.get<OrganizationUser[]>('/technicians/');
+export async function fetchOrganizationTechnicians(
+  signal?: AbortSignal
+): Promise<OrganizationUser[]> {
+  const { data } = await api.get<OrganizationUser[]>('/technicians/', { signal });
   return data;
 }
 
 // --- Users (ADMIN) ---
 
-export async function fetchOrganizationUsers(): Promise<OrganizationUser[]> {
-  const { data } = await api.get<OrganizationUser[]>('/users/');
+export async function fetchOrganizationUsers(signal?: AbortSignal): Promise<OrganizationUser[]> {
+  const { data } = await api.get<OrganizationUser[]>('/users/', { signal });
   return data;
 }
 
 export async function createOrganizationUser(
-  payload: CreateUserPayload
+  payload: CreateUserPayload,
+  signal?: AbortSignal
 ): Promise<OrganizationUser> {
-  const { data } = await api.post<OrganizationUser>('/users/', payload);
+  const { data } = await api.post<OrganizationUser>('/users/', payload, { signal });
   return data;
 }
 
 export async function updateOrganizationUser(
   id: string,
-  payload: UpdateUserPayload
+  payload: UpdateUserPayload,
+  signal?: AbortSignal
 ): Promise<OrganizationUser> {
-  const { data } = await api.patch<OrganizationUser>(`/users/${id}/`, payload);
+  const { data } = await api.patch<OrganizationUser>(`/users/${id}/`, payload, { signal });
   return data;
 }
 
 export async function resetOrganizationUserPassword(
   id: string,
-  password: string
+  password: string,
+  signal?: AbortSignal
 ): Promise<{ detail: string }> {
-  const { data } = await api.post<{ detail: string }>(`/users/${id}/reset-password/`, {
-    password,
-  });
+  const { data } = await api.post<{ detail: string }>(
+    `/users/${id}/reset-password/`,
+    { password },
+    { signal }
+  );
   return data;
 }
 
 // --- Service Assignments ---
 
-export async function fetchAllAssignments(): Promise<RemoteServiceAssignment[]> {
+export interface FetchAllAssignmentsResult {
+  items: RemoteServiceAssignment[];
+  complete: boolean;
+}
+
+export async function fetchAllAssignments(
+  signal?: AbortSignal
+): Promise<FetchAllAssignmentsResult> {
   const items: RemoteServiceAssignment[] = [];
   let page = 1;
   let hasNext = true;
 
   while (hasNext && page <= 20) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const { data } = await api.get<PaginatedResponse<RemoteServiceAssignment>>('/assignments/', {
       params: { page },
+      signal,
     });
     items.push(...data.results);
     hasNext = Boolean(data.next);
     page += 1;
   }
 
-  return items;
+  return { items, complete: !hasNext };
 }
 
 export async function createAssignment(
-  payload: ServiceAssignmentPayload
+  payload: ServiceAssignmentPayload,
+  signal?: AbortSignal
 ): Promise<RemoteServiceAssignment> {
-  const { data } = await api.post<RemoteServiceAssignment>('/assignments/', payload);
+  const { data } = await api.post<RemoteServiceAssignment>('/assignments/', payload, { signal });
   return data;
 }
 
 export async function updateAssignment(
   id: string,
-  payload: Partial<ServiceAssignmentPayload>
+  payload: Partial<ServiceAssignmentPayload>,
+  signal?: AbortSignal
 ): Promise<RemoteServiceAssignment> {
-  const { data } = await api.patch<RemoteServiceAssignment>(`/assignments/${id}/`, payload);
+  const { data } = await api.patch<RemoteServiceAssignment>(`/assignments/${id}/`, payload, {
+    signal,
+  });
   return data;
 }
 
 export async function updateAssignmentStatus(
   id: string,
-  status: AssignmentStatus
+  status: AssignmentStatus,
+  signal?: AbortSignal
 ): Promise<RemoteServiceAssignment> {
-  const { data } = await api.patch<RemoteServiceAssignment>(`/assignments/${id}/`, { status });
+  const { data } = await api.patch<RemoteServiceAssignment>(
+    `/assignments/${id}/`,
+    { status },
+    { signal }
+  );
   return data;
 }
 
 // --- Service Logs ---
 
-export async function fetchServiceLogs(page = 1): Promise<PaginatedResponse<RemoteServiceLog>> {
+export async function fetchServiceLogs(
+  page = 1,
+  signal?: AbortSignal
+): Promise<PaginatedResponse<RemoteServiceLog>> {
   const { data } = await api.get<PaginatedResponse<RemoteServiceLog>>('/service-logs/', {
     params: { page },
+    signal,
   });
   return data;
 }
 
-export async function fetchServiceLogById(id: string): Promise<RemoteServiceLog> {
-  const { data } = await api.get<RemoteServiceLog>(`/service-logs/${id}/`);
+export async function fetchServiceLogById(
+  id: string,
+  signal?: AbortSignal
+): Promise<RemoteServiceLog> {
+  const { data } = await api.get<RemoteServiceLog>(`/service-logs/${id}/`, { signal });
   return data;
 }
 
@@ -346,11 +495,22 @@ export async function uploadServiceSignature(
 
 // --- Reports ---
 
-export async function downloadServiceLogPdf(serviceLogId: string): Promise<Blob> {
+export async function downloadServiceLogPdf(
+  serviceLogId: string,
+  signal?: AbortSignal
+): Promise<Blob> {
   const { data } = await api.get<Blob>(`/service-logs/${serviceLogId}/pdf/`, {
     responseType: 'blob',
     timeout: 60000,
+    signal,
   });
+
+  if (!(data instanceof Blob) || data.size === 0 || !data.type.toLowerCase().includes('pdf')) {
+    throw new Error(
+      'El servidor no devolvió un documento PDF válido. Verifica tu sesión e intenta de nuevo.'
+    );
+  }
+
   return data;
 }
 
@@ -374,22 +534,51 @@ function cleanReportParams(
 }
 
 export async function fetchExecutiveReport(
-  filters?: ExecutiveReportFilters
+  filters?: ExecutiveReportFilters,
+  signal?: AbortSignal
 ): Promise<ExecutiveReportResponse> {
   const { data } = await api.get<ExecutiveReportResponse>('/reports/executive/', {
     params: cleanReportParams(filters, 'json'),
+    signal,
   });
   return data;
 }
 
 export async function downloadExecutiveReport(
   exportFormat: 'csv' | 'pdf',
-  filters?: ExecutiveReportFilters
+  filters?: ExecutiveReportFilters,
+  signal?: AbortSignal
 ): Promise<Blob> {
   const { data } = await api.get<Blob>('/reports/executive/', {
     params: cleanReportParams(filters, exportFormat),
     responseType: 'blob',
     timeout: 60000,
+    signal,
   });
+
+  if (!(data instanceof Blob) || data.size === 0) {
+    throw new Error(
+      `El servidor no devolvió un archivo ${exportFormat.toUpperCase()} válido. Verifica tu sesión e intenta de nuevo.`
+    );
+  }
+
+  const contentType = data.type.toLowerCase();
+  const isUnexpectedPayload = contentType.includes('html') || contentType.includes('json');
+
+  if (exportFormat === 'pdf') {
+    if (isUnexpectedPayload || !contentType.includes('pdf')) {
+      throw new Error(
+        'El servidor no devolvió un documento PDF válido. Verifica tu sesión e intenta de nuevo.'
+      );
+    }
+  } else {
+    const isValidCsvMime = contentType.includes('csv') || contentType.includes('text/plain');
+    if (isUnexpectedPayload || !isValidCsvMime) {
+      throw new Error(
+        'El servidor no devolvió un archivo CSV válido. Verifica tu sesión e intenta de nuevo.'
+      );
+    }
+  }
+
   return data;
 }
