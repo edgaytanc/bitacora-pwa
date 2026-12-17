@@ -32,6 +32,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isTechnician: boolean;
+  isReception: boolean;
   login: (username: string, password: string, signal?: AbortSignal) => Promise<void>;
   logout: (clearLocalCache?: boolean) => Promise<void>;
   updateUserProfile: (partial: EditableUserProfile) => void;
@@ -155,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user),
       isAdmin: user?.role === 'ADMIN',
       isTechnician: user?.role === 'TECHNICIAN',
+      isReception: user?.role === 'RECEPTION',
       login,
       logout,
       updateUserProfile,

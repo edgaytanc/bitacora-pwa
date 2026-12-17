@@ -13,7 +13,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from logs.models import Client, ServiceLog
-from logs.permissions import HasOrganization, IsOrganizationAdmin, is_org_admin
+from logs.permissions import (
+    HasOrganization,
+    IsAdminOrOwnerTechnician,
+    IsOrganizationAdmin,
+    is_org_admin,
+)
 
 from .tasks import (
     process_closed_service_log,
@@ -234,7 +239,7 @@ def _build_filters_summary_text(applied_filters: dict) -> str:
 class ServiceLogPDFView(APIView):
     """Genera y descarga/visualiza el PDF de una bitácora respetando organización y rol/propiedad."""
 
-    permission_classes = [IsAuthenticated, HasOrganization]
+    permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrOwnerTechnician]
 
     def get(self, request, pk):
         service_log = get_object_or_404(
@@ -260,7 +265,7 @@ class ServiceLogPDFView(APIView):
 class ServiceLogNotifyView(APIView):
     """Encola el procesamiento asíncrono de cierre (PDF, correo y webhook) vía Celery."""
 
-    permission_classes = [IsAuthenticated, HasOrganization]
+    permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrOwnerTechnician]
 
     def post(self, request, pk):
         service_log = get_object_or_404(

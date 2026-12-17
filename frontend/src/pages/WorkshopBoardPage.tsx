@@ -248,6 +248,7 @@ export function WorkshopBoardPage() {
           orders={wb.filteredOrders}
           currentUserId={wb.user?.id}
           isAdmin={wb.isAdmin}
+          isReception={wb.isReception}
           isOnline={wb.isOnline}
           activeStatusFilter={wb.statusFilter}
           updatingOrderIds={wb.updatingOrderIds}
@@ -262,6 +263,7 @@ export function WorkshopBoardPage() {
           orders={wb.filteredOrders}
           currentUserId={wb.user?.id}
           isAdmin={wb.isAdmin}
+          isReception={wb.isReception}
           isOnline={wb.isOnline}
           updatingOrderIds={wb.updatingOrderIds}
           recentlyUpdatedOrderId={wb.recentlyUpdatedOrderId}
@@ -275,10 +277,11 @@ export function WorkshopBoardPage() {
       <NewWorkshopOrderModal
         open={wb.newOrderModalOpen}
         isAdmin={wb.isAdmin}
+        isReception={wb.isReception}
         isOnline={wb.isOnline}
         clients={wb.activeClients}
         assignableTechnicians={wb.assignableTechnicians}
-        defaultTechnicianId={!wb.isAdmin && wb.user ? wb.user.id : ''}
+        defaultTechnicianId={wb.user?.role === 'TECHNICIAN' ? wb.user.id : ''}
         onClose={() => wb.setNewOrderModalOpen(false)}
         onClientCreated={wb.handleClientCreated}
         onCreated={wb.handleOrderCreated}

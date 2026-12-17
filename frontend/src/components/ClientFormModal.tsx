@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, Building2, CloudOff, Loader2, Save, X } from 'lucide-react';
 import { createClient, extractApiError, isAbortError, updateClient } from '../services/api';
 import { upsertLocalClient, type LocalClient } from '../db/indexedDb';
+import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 
 interface ClientFormModalProps {
@@ -103,6 +104,7 @@ export function ClientFormModal({
   onClose,
   onSaved,
 }: ClientFormModalProps) {
+  const { isAdmin } = useAuth();
   const { isOnline } = useSync();
   const isEdit = Boolean(initialClient);
 
@@ -333,7 +335,7 @@ export function ClientFormModal({
         contact_email: contactEmail.trim(),
         phone: phone.trim(),
         address: address.trim(),
-        is_active: isActive,
+        ...(isAdmin ? { is_active: isActive } : {}),
       };
 
       const remoteClient =
@@ -612,7 +614,7 @@ export function ClientFormModal({
             )}
           </div>
 
-          {isEdit && (
+          {isEdit && isAdmin && (
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-pill border border-rule bg-paper-3 px-3.5 py-2.5 text-xs font-medium text-ink-2">
               <input
                 type="checkbox"

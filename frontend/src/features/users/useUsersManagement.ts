@@ -22,6 +22,7 @@ export interface UsersCounts {
   active: number;
   inactive: number;
   technicians: number;
+  reception: number;
   admins: number;
 }
 
@@ -141,8 +142,9 @@ export function useUsersManagement() {
     const total = users.length;
     const active = users.filter((u) => u.is_active).length;
     const technicians = users.filter((u) => u.role === 'TECHNICIAN').length;
+    const reception = users.filter((u) => u.role === 'RECEPTION').length;
     const admins = users.filter((u) => u.role === 'ADMIN').length;
-    return { total, active, inactive: total - active, technicians, admins };
+    return { total, active, inactive: total - active, technicians, reception, admins };
   }, [users]);
 
   const filteredUsers = useMemo(() => {

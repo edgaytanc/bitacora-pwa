@@ -576,6 +576,7 @@ export function UserFormModal({
                 className="field-input"
               >
                 <option value="TECHNICIAN">Técnico</option>
+                <option value="RECEPTION">Recepción</option>
                 <option value="ADMIN">Administrador</option>
               </select>
               {isSelf && (

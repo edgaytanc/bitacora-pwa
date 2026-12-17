@@ -11,8 +11,8 @@ export interface SyncContextValue extends SyncQueueState {
 const SyncContext = createContext<SyncContextValue | null>(null);
 
 export function SyncProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
-  const syncState = useSyncQueue(isAuthenticated);
+  const { isAuthenticated, isReception } = useAuth();
+  const syncState = useSyncQueue(isAuthenticated, { clientsOnly: isReception });
   const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
 
   const openSyncDrawer = useCallback(() => {

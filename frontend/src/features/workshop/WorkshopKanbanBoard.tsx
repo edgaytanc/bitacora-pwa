@@ -13,6 +13,7 @@ interface WorkshopKanbanBoardProps {
   orders: WorkshopOrder[];
   currentUserId: string | undefined;
   isAdmin: boolean;
+  isReception?: boolean;
   isOnline: boolean;
   activeStatusFilter: WorkshopStatus | null;
   updatingOrderIds: Set<string>;
@@ -25,6 +26,7 @@ export function WorkshopKanbanBoard({
   orders,
   currentUserId,
   isAdmin,
+  isReception = false,
   isOnline,
   activeStatusFilter,
   updatingOrderIds,
@@ -185,7 +187,12 @@ export function WorkshopKanbanBoard({
                       <WorkshopOrderCard
                         key={order.id}
                         order={order}
-                        canModify={canModifyWorkshopOrder(order, currentUserId, isAdmin)}
+                        canModify={canModifyWorkshopOrder(
+                          order,
+                          currentUserId,
+                          isAdmin,
+                          isReception
+                        )}
                         isOnline={isOnline}
                         isUpdating={updatingOrderIds.has(order.id)}
                         isRecentlyUpdated={recentlyUpdatedOrderId === order.id}

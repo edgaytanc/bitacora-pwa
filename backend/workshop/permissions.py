@@ -1,8 +1,13 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from logs.permissions import HasOrganization, is_org_admin
+from logs.permissions import HasOrganization, is_org_admin, is_org_reception
 
-__all__ = ["HasOrganization", "IsWorkshopOrderAuthorized", "is_org_admin"]
+__all__ = [
+    "HasOrganization",
+    "IsWorkshopOrderAuthorized",
+    "is_org_admin",
+    "is_org_reception",
+]
 
 
 class IsWorkshopOrderAuthorized(BasePermission):
@@ -10,6 +15,10 @@ class IsWorkshopOrderAuthorized(BasePermission):
     Controla el acceso al módulo de Taller Interno dentro de la organización:
     - Requiere usuario autenticado perteneciente a una organización.
     - ADMIN: acceso total a todas las órdenes, ítems, fotos y eliminaciones de su organización.
+    - RECEPTION:
+      * Lectura, creación y edición de cualquier orden de su organización,
+        cambio de estados, gestión de ítems, subida/eliminación de fotos y descarga de PDF.
+      * No puede eliminar órdenes de taller (DELETE sobre la orden es exclusivo de ADMIN).
     - TECHNICIAN:
       * Lectura de órdenes de taller de su organización (soporte para tablero Kanban).
       * Creación de órdenes de taller.
@@ -45,6 +54,9 @@ class IsWorkshopOrderAuthorized(BasePermission):
 
         if getattr(view, "is_workshop_order_root", False) and request.method == "DELETE":
             return False
+
+        if is_org_reception(request.user):
+            return True
 
         if request.method in SAFE_METHODS:
             return True

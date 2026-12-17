@@ -41,6 +41,7 @@ import { blobToDataUrl } from './utils';
 interface NewWorkshopOrderModalProps {
   open: boolean;
   isAdmin: boolean;
+  isReception?: boolean;
   isOnline: boolean;
   clients: LocalClient[];
   assignableTechnicians: WorkshopTechnicianOption[];
@@ -59,6 +60,7 @@ const FOCUSABLE_SELECTOR =
 export function NewWorkshopOrderModal({
   open,
   isAdmin,
+  isReception = false,
   isOnline,
   clients,
   assignableTechnicians,
@@ -67,6 +69,7 @@ export function NewWorkshopOrderModal({
   onClientCreated,
   onCreated,
 }: NewWorkshopOrderModalProps) {
+  const canCreateClient = isAdmin || isReception;
   const [clientId, setClientId] = useState('');
   const [clientSearch, setClientSearch] = useState('');
   const [assignedTechnician, setAssignedTechnician] = useState('');
@@ -560,7 +563,7 @@ export function NewWorkshopOrderModal({
                     <Building2 className="h-4 w-4 text-accent" />
                     <span>Cliente y Asignación</span>
                   </h3>
-                  {isAdmin && isOnline && (
+                  {canCreateClient && isOnline && (
                     <button
                       type="button"
                       onClick={() => setClientModalOpen(true)}
@@ -624,9 +627,9 @@ export function NewWorkshopOrderModal({
                     </select>
                     {clients.length === 0 && (
                       <p className="text-xs text-muted">
-                        {isAdmin
+                        {canCreateClient
                           ? 'Aún no hay clientes activos. Pulsa «Nuevo cliente» para crearlo sin cerrar este formulario.'
-                          : 'Aún no hay clientes activos disponibles. Solicita a un administrador registrar el cliente.'}
+                          : 'Aún no hay clientes activos disponibles. Solicita a un administrador o recepción registrar el cliente.'}
                       </p>
                     )}
                     {fieldErrors.client && (

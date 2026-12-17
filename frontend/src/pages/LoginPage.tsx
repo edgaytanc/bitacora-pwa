@@ -66,7 +66,7 @@ function classifyLoginError(err: unknown): string {
 }
 
 export function LoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, isReception, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -115,7 +115,8 @@ export function LoginPage() {
   }, []);
 
   if (isAuthenticated) {
-    return <Navigate to={redirectTo} replace />;
+    const effectiveTarget = isReception && redirectTo === '/' ? '/workshop' : redirectTo;
+    return <Navigate to={effectiveTarget} replace />;
   }
 
   const handleSubmit = async (e: FormEvent) => {

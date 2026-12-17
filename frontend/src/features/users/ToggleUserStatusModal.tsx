@@ -7,6 +7,7 @@ import {
   Loader2,
   Power,
   Shield,
+  UserCheck,
   Wrench,
   X,
 } from 'lucide-react';
@@ -105,6 +106,7 @@ export function ToggleUserStatusModal({
 
   const isCurrentlyActive = target.is_active;
   const isUserAdmin = target.role === 'ADMIN';
+  const isUserReception = target.role === 'RECEPTION';
 
   return createPortal(
     <div
@@ -171,11 +173,15 @@ export function ToggleUserStatusModal({
                 className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${
                   isUserAdmin
                     ? 'border-accent bg-accent-soft text-accent'
-                    : 'border-cool bg-cool-soft text-cool'
+                    : isUserReception
+                      ? 'border-rule-2 bg-paper-3 text-ink'
+                      : 'border-cool bg-cool-soft text-cool'
                 }`}
               >
                 {isUserAdmin ? (
                   <Shield className="h-3 w-3 shrink-0" />
+                ) : isUserReception ? (
+                  <UserCheck className="h-3 w-3 shrink-0 text-accent" />
                 ) : (
                   <Wrench className="h-3 w-3 shrink-0" />
                 )}

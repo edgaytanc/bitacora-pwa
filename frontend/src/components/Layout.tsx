@@ -12,6 +12,7 @@ import {
   LogOut,
   PlusCircle,
   Shield,
+  UserCheck,
   Users,
   Wrench,
   X,
@@ -35,7 +36,7 @@ function getInitials(firstName?: string, lastName?: string, username?: string): 
 }
 
 export function Layout() {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, isReception, logout } = useAuth();
   const { isOnline, pendingCount, errorCount, openSyncDrawer } = useSync();
   const navigate = useNavigate();
   const location = useLocation();
@@ -151,9 +152,15 @@ export function Layout() {
 
   const displayName = user?.first_name
     ? `${user.first_name} ${user.last_name}`.trim()
-    : user?.username || 'Técnico';
+    : user?.username || (isReception ? 'Recepción' : 'Técnico');
   const initials = getInitials(user?.first_name, user?.last_name, user?.username);
-  const roleLabel = isAdmin ? 'Administrador' : 'Técnico en Campo';
+  const homePath = isReception ? '/workshop' : '/';
+  const roleLabel = isAdmin
+    ? 'Administrador'
+    : isReception
+      ? 'Recepción'
+      : 'Técnico en Campo';
+  const shortRoleLabel = isAdmin ? 'Admin' : isReception ? 'Recepción' : 'Técnico';
 
   const pageTitle =
     location.pathname === '/new'
@@ -191,7 +198,7 @@ export function Layout() {
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-sticky-nav lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-rule lg:bg-paper-2">
         {/* Identidad de organización */}
         <div className="flex h-16 items-center gap-3 border-b border-rule px-5">
-          <Link to="/" className="flex min-w-0 items-center gap-3">
+          <Link to={homePath} className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill border border-rule-2 bg-paper-3 text-accent">
               <ClipboardCheck className="h-5 w-5" />
             </div>
@@ -200,7 +207,7 @@ export function Layout() {
                 {user?.organization?.name || 'Bitácora PWA'}
               </p>
               <p className="truncate text-xs text-muted">
-                Servicio en Sitio
+                {isReception ? 'Recepción de Taller' : 'Servicio en Sitio'}
               </p>
             </div>
           </Link>
@@ -208,107 +215,128 @@ export function Layout() {
 
         {/* Navegación principal diferenciada por rol */}
         <nav className="flex-1 space-y-6 px-3 py-5" aria-label="Navegación principal">
-          <div className="space-y-1">
-            <p className="px-3 pb-1 text-xs font-medium text-muted">
-              Operación en Campo
-            </p>
-            <NavLink to="/" end className={navLinkClass}>
-              <LayoutDashboard className="h-4 w-4 shrink-0" />
-              <span>{isAdmin ? 'Tablero Operativo' : 'Mis Bitácoras'}</span>
-            </NavLink>
-
-            <NavLink to="/assignments" className={navLinkClass}>
-              <CalendarCheck2 className="h-4 w-4 shrink-0" />
-              <span>{isAdmin ? 'Asignaciones' : 'Mis Asignaciones'}</span>
-            </NavLink>
-
-            <NavLink to="/workshop" className={navLinkClass}>
-              <Wrench className="h-4 w-4 shrink-0" />
-              <span>Taller</span>
-            </NavLink>
-
-            <NavLink
-              to="/new"
-              className={({ isActive }) =>
-                `mt-2 flex items-center gap-3 whitespace-nowrap rounded-pill border px-3 py-2 text-sm font-medium transition-colors duration-micro ${
-                  isActive
-                    ? 'border-accent bg-accent text-accent-ink'
-                    : 'border-accent/40 bg-accent-soft text-accent hover:border-accent hover:bg-accent hover:text-accent-ink'
-                }`
-              }
-            >
-              <PlusCircle className="h-4 w-4 shrink-0" />
-              <span>Nueva Bitácora</span>
-            </NavLink>
-          </div>
-
-          {isAdmin && (
-            <div className="space-y-1 border-t border-rule pt-4">
-              <div className="flex items-center justify-between px-3 pb-1">
-                <p className="text-xs font-medium text-muted">
-                  Administración
-                </p>
-                <span className="rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">
-                  Admin
-                </span>
-              </div>
-
-              <NavLink to="/users" className={navLinkClass}>
-                <Users className="h-4 w-4 shrink-0" />
-                <span>Usuarios</span>
+          {isReception ? (
+            <div className="space-y-1">
+              <p className="px-3 pb-1 text-xs font-medium text-muted">
+                Mostrador y Taller
+              </p>
+              <NavLink to="/workshop" className={navLinkClass}>
+                <Wrench className="h-4 w-4 shrink-0" />
+                <span>Taller</span>
               </NavLink>
 
               <NavLink to="/clients" className={navLinkClass}>
                 <Building2 className="h-4 w-4 shrink-0" />
                 <span>Clientes</span>
               </NavLink>
-
-              <NavLink to="/reports" className={navLinkClass}>
-                <BarChart3 className="h-4 w-4 shrink-0" />
-                <span>Reportes Ejecutivos</span>
-              </NavLink>
             </div>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <p className="px-3 pb-1 text-xs font-medium text-muted">
+                  Operación en Campo
+                </p>
+                <NavLink to="/" end className={navLinkClass}>
+                  <LayoutDashboard className="h-4 w-4 shrink-0" />
+                  <span>{isAdmin ? 'Tablero Operativo' : 'Mis Bitácoras'}</span>
+                </NavLink>
+
+                <NavLink to="/assignments" className={navLinkClass}>
+                  <CalendarCheck2 className="h-4 w-4 shrink-0" />
+                  <span>{isAdmin ? 'Asignaciones' : 'Mis Asignaciones'}</span>
+                </NavLink>
+
+                <NavLink to="/workshop" className={navLinkClass}>
+                  <Wrench className="h-4 w-4 shrink-0" />
+                  <span>Taller</span>
+                </NavLink>
+
+                <NavLink
+                  to="/new"
+                  className={({ isActive }) =>
+                    `mt-2 flex items-center gap-3 whitespace-nowrap rounded-pill border px-3 py-2 text-sm font-medium transition-colors duration-micro ${
+                      isActive
+                        ? 'border-accent bg-accent text-accent-ink'
+                        : 'border-accent/40 bg-accent-soft text-accent hover:border-accent hover:bg-accent hover:text-accent-ink'
+                    }`
+                  }
+                >
+                  <PlusCircle className="h-4 w-4 shrink-0" />
+                  <span>Nueva Bitácora</span>
+                </NavLink>
+              </div>
+
+              {isAdmin && (
+                <div className="space-y-1 border-t border-rule pt-4">
+                  <div className="flex items-center justify-between px-3 pb-1">
+                    <p className="text-xs font-medium text-muted">
+                      Administración
+                    </p>
+                    <span className="rounded border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent">
+                      Admin
+                    </span>
+                  </div>
+
+                  <NavLink to="/users" className={navLinkClass}>
+                    <Users className="h-4 w-4 shrink-0" />
+                    <span>Usuarios</span>
+                  </NavLink>
+
+                  <NavLink to="/clients" className={navLinkClass}>
+                    <Building2 className="h-4 w-4 shrink-0" />
+                    <span>Clientes</span>
+                  </NavLink>
+
+                  <NavLink to="/reports" className={navLinkClass}>
+                    <BarChart3 className="h-4 w-4 shrink-0" />
+                    <span>Reportes Ejecutivos</span>
+                  </NavLink>
+                </div>
+              )}
+            </>
           )}
         </nav>
 
-        {/* Resumen interactivo de cola local: abre directamente el cajón de SyncStatusBadge */}
-        <div className="px-3 pb-3">
-          <button
-            type="button"
-            onClick={openSyncDrawer}
-            aria-label="Abrir panel de cola de sincronización"
-            className="w-full rounded-card border border-rule bg-paper-3 p-3 text-left transition-colors duration-micro hover:border-rule-2 hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-medium text-ink-2">
-                <Database className="h-3.5 w-3.5 text-cool" />
-                Cola Offline
-              </span>
-              <span
-                className={`measured rounded border px-1.5 py-0.5 text-[11px] font-medium ${
-                  errorCount > 0
-                    ? 'border-bad/30 bg-bad-soft text-bad'
-                    : pendingCount > 0
-                      ? 'border-accent/30 bg-accent-soft text-accent'
-                      : 'border-ok/30 bg-ok-soft text-ok'
-                }`}
-              >
+        {/* Resumen interactivo de cola local (solo operación en campo) */}
+        {!isReception && (
+          <div className="px-3 pb-3">
+            <button
+              type="button"
+              onClick={openSyncDrawer}
+              aria-label="Abrir panel de cola de sincronización"
+              className="w-full rounded-card border border-rule bg-paper-3 p-3 text-left transition-colors duration-micro hover:border-rule-2 hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-ink-2">
+                  <Database className="h-3.5 w-3.5 text-cool" />
+                  Cola Offline
+                </span>
+                <span
+                  className={`measured rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+                    errorCount > 0
+                      ? 'border-bad/30 bg-bad-soft text-bad'
+                      : pendingCount > 0
+                        ? 'border-accent/30 bg-accent-soft text-accent'
+                        : 'border-ok/30 bg-ok-soft text-ok'
+                  }`}
+                >
+                  {errorCount > 0
+                    ? `${errorCount} con error`
+                    : `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}`}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted">
                 {errorCount > 0
-                  ? `${errorCount} con error`
-                  : `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}`}
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted">
-              {errorCount > 0
-                ? `${errorCount} elemento${errorCount === 1 ? '' : 's'} con error de sincronización. Haz clic para revisar y reintentar.`
-                : isOnline
-                  ? pendingCount > 0
-                    ? 'Sincronización automática activa. Haz clic para ver la cola.'
-                    : 'Datos locales sincronizados con el servidor.'
-                  : 'Modo sin señal: tus cambios se guardan en este dispositivo.'}
-            </p>
-          </button>
-        </div>
+                  ? `${errorCount} elemento${errorCount === 1 ? '' : 's'} con error de sincronización. Haz clic para revisar y reintentar.`
+                  : isOnline
+                    ? pendingCount > 0
+                      ? 'Sincronización automática activa. Haz clic para ver la cola.'
+                      : 'Datos locales sincronizados con el servidor.'
+                    : 'Modo sin señal: tus cambios se guardan en este dispositivo.'}
+              </p>
+            </button>
+          </div>
+        )}
 
         {/* Perfil de usuario + cerrar sesión */}
         <div className="border-t border-rule p-3">
@@ -323,6 +351,8 @@ export function Layout() {
               <p className="inline-flex items-center gap-1 truncate text-xs text-muted">
                 {isAdmin ? (
                   <Shield className="h-3 w-3 shrink-0 text-accent" />
+                ) : isReception ? (
+                  <UserCheck className="h-3 w-3 shrink-0 text-accent" />
                 ) : (
                   <Wrench className="h-3 w-3 shrink-0 text-cool" />
                 )}
@@ -348,7 +378,7 @@ export function Layout() {
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
             {/* Izquierda: Branding en móvil / Título de sección en escritorio */}
             <div className="flex min-w-0 items-center gap-2.5">
-              <Link to="/" className="flex min-w-0 items-center gap-2.5 lg:hidden">
+              <Link to={homePath} className="flex min-w-0 items-center gap-2.5 lg:hidden">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill border border-rule-2 bg-paper-3 text-accent">
                   <ClipboardCheck className="h-5 w-5" />
                 </div>
@@ -357,7 +387,7 @@ export function Layout() {
                     {user?.organization?.name || 'Bitácora PWA'}
                   </p>
                   <p className="truncate text-xs text-muted">
-                    {displayName} ({isAdmin ? 'Admin' : 'Técnico'})
+                    {displayName} ({shortRoleLabel})
                   </p>
                 </div>
               </Link>
@@ -370,7 +400,9 @@ export function Layout() {
                   className={`rounded border px-2 py-0.5 text-xs font-medium ${
                     isAdmin
                       ? 'border-accent/30 bg-accent-soft text-accent'
-                      : 'border-cool/30 bg-cool-soft text-cool'
+                      : isReception
+                        ? 'border-rule-2 bg-paper-3 text-ink'
+                        : 'border-cool/30 bg-cool-soft text-cool'
                   }`}
                 >
                   {roleLabel}
@@ -437,6 +469,23 @@ export function Layout() {
                         <Wrench className="h-3.5 w-3.5 shrink-0 text-accent" />
                         <span>Taller</span>
                       </NavLink>
+                      {isReception && (
+                        <NavLink
+                          to="/clients"
+                          role="menuitem"
+                          onClick={() => setProfileMenuOpen(false)}
+                          className={({ isActive }) =>
+                            `mt-1 flex min-h-[44px] w-full items-center gap-2 rounded-pill border px-2.5 py-2 text-left font-medium transition-colors duration-micro ${
+                              isActive
+                                ? 'border-rule-2 bg-paper-3 text-accent'
+                                : 'border-transparent text-ink hover:bg-paper-3'
+                            }`
+                          }
+                        >
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-cool" />
+                          <span>Clientes</span>
+                        </NavLink>
+                      )}
                       {isAdmin && (
                         <NavLink
                           to="/reports"
@@ -486,53 +535,8 @@ export function Layout() {
           aria-label="Navegación móvil"
           className="fixed inset-x-0 bottom-0 z-sticky-nav border-t border-rule bg-paper-2 safe-bottom lg:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 pt-1.5">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) =>
-                `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
-                  isActive ? 'text-accent' : 'text-muted hover:text-ink'
-                }`
-              }
-            >
-              <LayoutDashboard className="h-5 w-5" />
-              <span>Tablero</span>
-            </NavLink>
-
-            <NavLink
-              to="/assignments"
-              className={({ isActive }) =>
-                `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
-                  isActive ? 'text-accent' : 'text-muted hover:text-ink'
-                }`
-              }
-            >
-              <CalendarCheck2 className="h-5 w-5" />
-              <span>Agenda</span>
-            </NavLink>
-
-            <Link
-              to="/new"
-              className="mx-auto flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-pill border border-accent bg-accent px-3 text-xs font-medium text-accent-ink transition-opacity duration-micro hover:opacity-90"
-            >
-              <PlusCircle className="h-4 w-4" />
-              <span>Nueva</span>
-            </Link>
-
-            {isAdmin ? (
-              <NavLink
-                to="/users"
-                className={({ isActive }) =>
-                  `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
-                    isActive ? 'text-accent' : 'text-muted hover:text-ink'
-                  }`
-                }
-              >
-                <Users className="h-5 w-5" />
-                <span>Usuarios</span>
-              </NavLink>
-            ) : (
+          {isReception ? (
+            <div className="mx-auto grid max-w-md grid-cols-3 items-center px-2 pt-1.5">
               <NavLink
                 to="/workshop"
                 className={({ isActive }) =>
@@ -544,9 +548,7 @@ export function Layout() {
                 <Wrench className="h-5 w-5" />
                 <span>Taller</span>
               </NavLink>
-            )}
 
-            {isAdmin ? (
               <NavLink
                 to="/clients"
                 className={({ isActive }) =>
@@ -558,7 +560,7 @@ export function Layout() {
                 <Building2 className="h-5 w-5" />
                 <span>Clientes</span>
               </NavLink>
-            ) : (
+
               <button
                 type="button"
                 onClick={handleRequestLogout}
@@ -567,8 +569,92 @@ export function Layout() {
                 <LogOut className="h-5 w-5" />
                 <span>Salir</span>
               </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 pt-1.5">
+              <NavLink
+                to="/"
+                end
+                className={({ isActive }) =>
+                  `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
+                    isActive ? 'text-accent' : 'text-muted hover:text-ink'
+                  }`
+                }
+              >
+                <LayoutDashboard className="h-5 w-5" />
+                <span>Tablero</span>
+              </NavLink>
+
+              <NavLink
+                to="/assignments"
+                className={({ isActive }) =>
+                  `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
+                    isActive ? 'text-accent' : 'text-muted hover:text-ink'
+                  }`
+                }
+              >
+                <CalendarCheck2 className="h-5 w-5" />
+                <span>Agenda</span>
+              </NavLink>
+
+              <Link
+                to="/new"
+                className="mx-auto flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-pill border border-accent bg-accent px-3 text-xs font-medium text-accent-ink transition-opacity duration-micro hover:opacity-90"
+              >
+                <PlusCircle className="h-4 w-4" />
+                <span>Nueva</span>
+              </Link>
+
+              {isAdmin ? (
+                <NavLink
+                  to="/users"
+                  className={({ isActive }) =>
+                    `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
+                      isActive ? 'text-accent' : 'text-muted hover:text-ink'
+                    }`
+                  }
+                >
+                  <Users className="h-5 w-5" />
+                  <span>Usuarios</span>
+                </NavLink>
+              ) : (
+                <NavLink
+                  to="/workshop"
+                  className={({ isActive }) =>
+                    `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
+                      isActive ? 'text-accent' : 'text-muted hover:text-ink'
+                    }`
+                  }
+                >
+                  <Wrench className="h-5 w-5" />
+                  <span>Taller</span>
+                </NavLink>
+              )}
+
+              {isAdmin ? (
+                <NavLink
+                  to="/clients"
+                  className={({ isActive }) =>
+                    `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
+                      isActive ? 'text-accent' : 'text-muted hover:text-ink'
+                    }`
+                  }
+                >
+                  <Building2 className="h-5 w-5" />
+                  <span>Clientes</span>
+                </NavLink>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRequestLogout}
+                  className="flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium text-muted transition-colors duration-micro hover:text-bad"
+                >
+                  <LogOut className="h-5 w-5" />
+                  <span>Salir</span>
+                </button>
+              )}
+            </div>
+          )}
         </nav>
       )}
 

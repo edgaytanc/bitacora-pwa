@@ -814,3 +814,151 @@ class WorkshopAPITests(APITestCase):
         self.assertEqual(pdf_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
         self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+
+    def test_reception_role_workshop_permissions_matrix(self):
+        reception_a = User.objects.create_user(
+            username="ws_reception_a",
+            password="password123",
+            first_name="Sofía",
+            last_name="Recepción",
+            organization=self.org_a,
+            role=User.Role.RECEPTION,
+        )
+
+        # Orden creada por ADMIN y asignada a tech_a1 (orden ajena para RECEPTION)
+        foreign_order = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            created_by=self.admin_a,
+            device_model="ThinkPad T14 Gen 3",
+            reported_fault="No carga la batería",
+        )
+        # Orden de otra organización (debe permanecer aislada)
+        other_org_order = WorkshopOrder.objects.create(
+            organization=self.org_b,
+            client=self.client_b,
+            created_by=self.admin_b,
+            device_model="HP ProBook 450",
+            reported_fault="Pantalla rota",
+        )
+
+        self.authenticate("ws_reception_a")
+
+        # 1. Listar órdenes: ve solo su organización
+        list_resp = self.client.get("/api/workshop/orders/")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        listed_ids = {o["id"] for o in list_resp.data["results"]}
+        self.assertIn(str(foreign_order.id), listed_ids)
+        self.assertNotIn(str(other_org_order.id), listed_ids)
+
+        # Aislamiento multi-tenant
+        self.assertEqual(
+            self.client.get(f"/api/workshop/orders/{other_org_order.id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # 2. Crear nueva orden asignando un técnico válido (201)
+        create_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(assigned_technician=str(self.tech_a1.id)),
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        own_order_id = create_resp.data["id"]
+
+        # No puede asignar un usuario RECEPTION como técnico reparador (400)
+        bad_assign_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(assigned_technician=str(reception_a.id)),
+            format="json",
+        )
+        self.assertEqual(bad_assign_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Editar orden ajena (asignada a tech_a1 y creada por admin_a) y reasignar a tech_a2
+        patch_resp = self.client.patch(
+            f"/api/workshop/orders/{foreign_order.id}/",
+            {
+                "assigned_technician": str(self.tech_a2.id),
+                "is_urgent": True,
+                "general_notes": "Cliente pidió entrega prioritaria en mostrador.",
+            },
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(str(patch_resp.data["assigned_technician"]), str(self.tech_a2.id))
+        self.assertTrue(patch_resp.data["is_urgent"])
+
+        # 4. Gestionar ítems (POST, PATCH, DELETE) en orden ajena
+        item_create = self.client.post(
+            f"/api/workshop/orders/{foreign_order.id}/items/",
+            {
+                "description": "Cambio de cargador USB-C",
+                "quantity": "1.00",
+                "unit_price": "350.00",
+            },
+            format="json",
+        )
+        self.assertEqual(item_create.status_code, status.HTTP_201_CREATED)
+        item_id = item_create.data["id"]
+
+        item_patch = self.client.patch(
+            f"/api/workshop/orders/{foreign_order.id}/items/{item_id}/",
+            {"unit_price": "400.00"},
+            format="json",
+        )
+        self.assertEqual(item_patch.status_code, status.HTTP_200_OK)
+
+        item_delete = self.client.delete(
+            f"/api/workshop/orders/{foreign_order.id}/items/{item_id}/"
+        )
+        self.assertEqual(item_delete.status_code, status.HTTP_204_NO_CONTENT)
+
+        # 5. Subir y borrar fotos en orden ajena
+        photo_create = self.client.post(
+            f"/api/workshop/orders/{foreign_order.id}/photos/",
+            {
+                "image": make_test_image("recepcion_foto.png"),
+                "photo_type": WorkshopOrderPhoto.PhotoType.INTAKE,
+                "caption": "Ingreso en mostrador",
+            },
+            format="multipart",
+        )
+        self.assertEqual(photo_create.status_code, status.HTTP_201_CREATED)
+        photo_id = photo_create.data["id"]
+
+        photo_delete = self.client.delete(
+            f"/api/workshop/orders/{foreign_order.id}/photos/{photo_id}/"
+        )
+        self.assertEqual(photo_delete.status_code, status.HTTP_204_NO_CONTENT)
+
+        # 6. Cambiar estado y entregar con firma
+        status_resp = self.client.patch(
+            f"/api/workshop/orders/{foreign_order.id}/status/",
+            {
+                "status": WorkshopOrder.Status.DELIVERED,
+                "delivered_to_name": "Ana Gómez",
+                "delivery_signature": make_base64_png(),
+                "notes": "Entregado y cobrado en recepción.",
+            },
+            format="json",
+        )
+        self.assertEqual(status_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(status_resp.data["status"], WorkshopOrder.Status.DELIVERED)
+
+        # 7. Descargar boleta PDF
+        pdf_resp = self.client.get(f"/api/workshop/orders/{foreign_order.id}/pdf/")
+        self.assertEqual(pdf_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+
+        # 8. DELETE de órdenes de taller está prohibido para RECEPTION (403 Forbidden)
+        del_foreign = self.client.delete(f"/api/workshop/orders/{foreign_order.id}/")
+        self.assertEqual(del_foreign.status_code, status.HTTP_403_FORBIDDEN)
+
+        del_own = self.client.delete(f"/api/workshop/orders/{own_order_id}/")
+        self.assertEqual(del_own.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Verificar que ambas órdenes siguen existiendo
+        self.assertTrue(WorkshopOrder.objects.filter(pk=foreign_order.id).exists())
+        self.assertTrue(WorkshopOrder.objects.filter(pk=own_order_id).exists())

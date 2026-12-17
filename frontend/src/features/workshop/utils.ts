@@ -33,9 +33,10 @@ export function formatOrderCode(orderNumber: string): string {
 export function canModifyWorkshopOrder(
   order: WorkshopOrder,
   currentUserId: string | undefined,
-  isAdmin: boolean
+  isAdmin: boolean,
+  isReception = false
 ): boolean {
-  if (isAdmin) return true;
+  if (isAdmin || isReception) return true;
   if (!currentUserId) return false;
   return (
     order.assigned_technician === null ||

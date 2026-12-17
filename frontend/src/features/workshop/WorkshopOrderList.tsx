@@ -30,6 +30,7 @@ interface WorkshopOrderListProps {
   orders: WorkshopOrder[];
   currentUserId: string | undefined;
   isAdmin: boolean;
+  isReception?: boolean;
   isOnline: boolean;
   updatingOrderIds: Set<string>;
   recentlyUpdatedOrderId: string | null;
@@ -40,6 +41,7 @@ export function WorkshopOrderList({
   orders,
   currentUserId,
   isAdmin,
+  isReception = false,
   isOnline,
   updatingOrderIds,
   recentlyUpdatedOrderId,
@@ -57,7 +59,7 @@ export function WorkshopOrderList({
 
       <div className="divide-y divide-rule">
         {orders.map((order) => {
-          const canModify = canModifyWorkshopOrder(order, currentUserId, isAdmin);
+          const canModify = canModifyWorkshopOrder(order, currentUserId, isAdmin, isReception);
           const isUpdating = updatingOrderIds.has(order.id);
           const isRecentlyUpdated = recentlyUpdatedOrderId === order.id;
           const canInteract = canModify && isOnline && !isUpdating;

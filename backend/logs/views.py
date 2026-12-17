@@ -18,8 +18,9 @@ from .permissions import (
     HasOrganization,
     IsAdminOrAssignedTechnician,
     IsAdminOrOwnerTechnician,
+    IsClientAuthorized,
     IsOrganizationAdmin,
-    IsOrganizationAdminOrReadOnly,
+    IsOrganizationAdminOrReception,
     is_org_admin,
 )
 from .serializers import (
@@ -107,7 +108,7 @@ class ClientViewSet(viewsets.ModelViewSet):
     permission_classes = [
         IsAuthenticated,
         HasOrganization,
-        IsOrganizationAdminOrReadOnly,
+        IsClientAuthorized,
     ]
     search_fields = ["name", "contact_name", "contact_email", "phone", "address"]
     ordering_fields = ["name", "created_at", "is_active"]
@@ -131,22 +132,30 @@ class ClientViewSet(viewsets.ModelViewSet):
 
 
 class OrganizationTechnicianViewSet(viewsets.ReadOnlyModelViewSet):
-    """Lista los usuarios/técnicos de la organización (uso exclusivo de ADMIN para filtros y reportes)."""
+    """
+    Lista los técnicos/administradores asignables de la organización
+    (excluye usuarios con rol RECEPTION). Accesible para ADMIN y RECEPTION.
+    """
 
     serializer_class = OrganizationUserSerializer
-    permission_classes = [IsAuthenticated, HasOrganization, IsOrganizationAdmin]
+    permission_classes = [
+        IsAuthenticated,
+        HasOrganization,
+        IsOrganizationAdminOrReception,
+    ]
     pagination_class = None
 
     def get_queryset(self):
         return User.objects.filter(
-            organization=self.request.user.organization
+            organization=self.request.user.organization,
+            role__in=[User.Role.TECHNICIAN, User.Role.ADMIN],
         ).order_by("first_name", "last_name", "username")
 
 
 class OrganizationUserManagementViewSet(viewsets.ModelViewSet):
     """
     Gestión de usuarios y roles dentro de la organización (uso exclusivo de ADMIN).
-    Permite listar, crear (TECHNICIAN/ADMIN), actualizar (rol/perfil/is_active) y restablecer contraseña.
+    Permite listar, crear (TECHNICIAN/RECEPTION/ADMIN), actualizar (rol/perfil/is_active) y restablecer contraseña.
     """
 
     permission_classes = [IsAuthenticated, HasOrganization, IsOrganizationAdmin]
@@ -161,7 +170,7 @@ class OrganizationUserManagementViewSet(viewsets.ModelViewSet):
         ).order_by("first_name", "last_name", "username")
 
         role_param = self.request.query_params.get("role")
-        if role_param in (User.Role.ADMIN, User.Role.TECHNICIAN):
+        if role_param in User.Role.values:
             qs = qs.filter(role=role_param)
 
         is_active_param = self.request.query_params.get("is_active")

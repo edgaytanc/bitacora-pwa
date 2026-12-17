@@ -730,3 +730,176 @@ class BitacoraAPITests(APITestCase):
         self.assertEqual(r_log_retry.status_code, status.HTTP_200_OK)
         assignment_obj = ServiceAssignment.objects.get(pk=assignment_id)
         self.assertEqual(assignment_obj.status, ServiceAssignment.Status.COMPLETED)
+
+    def test_reception_role_permissions_and_technician_exclusion(self):
+        # 1. ADMIN crea un usuario con rol RECEPTION y lo filtra en /api/v1/users/?role=RECEPTION
+        self.authenticate("admin_a")
+        r_create_user = self.client.post(
+            "/api/v1/users/",
+            {
+                "username": "recepcion_a",
+                "password": "Password123!",
+                "first_name": "Sofía",
+                "last_name": "Mostrador",
+                "email": "sofia@orgalpha.demo",
+                "role": User.Role.RECEPTION,
+            },
+            format="json",
+        )
+        self.assertEqual(r_create_user.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_create_user.data["role"], User.Role.RECEPTION)
+        reception_id = r_create_user.data["id"]
+
+        r_filter_users = self.client.get("/api/v1/users/?role=RECEPTION")
+        self.assertEqual(r_filter_users.status_code, status.HTTP_200_OK)
+        self.assertEqual([u["username"] for u in r_filter_users.data], ["recepcion_a"])
+
+        # 2. RECEPTION queda excluido de /api/v1/technicians/ para ADMIN
+        r_techs_admin = self.client.get("/api/v1/technicians/")
+        self.assertEqual(r_techs_admin.status_code, status.HTTP_200_OK)
+        admin_tech_usernames = {u["username"] for u in r_techs_admin.data}
+        self.assertEqual(admin_tech_usernames, {"admin_a", "tech_a", "tech_a2"})
+        self.assertNotIn("recepcion_a", admin_tech_usernames)
+
+        # ADMIN no puede asignar un servicio de campo a un usuario RECEPTION
+        r_bad_assign = self.client.post(
+            "/api/v1/assignments/",
+            {
+                "client": str(self.client_a.id),
+                "technician": reception_id,
+                "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                "title": "Intento asignar a recepción",
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_assign.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Crear bitácora existente para probar restricciones de reports/logs
+        existing_log = ServiceLog.objects.create(
+            organization=self.org_a,
+            client=self.client_a,
+            technician=self.tech_a,
+            findings="Revisión en campo",
+            started_at=timezone.now(),
+        )
+
+        # 3. Autenticar como RECEPTION y validar matriz completa de permisos
+        self.authenticate("recepcion_a", password="Password123!")
+
+        # Puede listar técnicos asignables (excluyendo RECEPTION) para el módulo de taller
+        r_techs_rec = self.client.get("/api/v1/technicians/")
+        self.assertEqual(r_techs_rec.status_code, status.HTTP_200_OK)
+        rec_tech_usernames = {u["username"] for u in r_techs_rec.data}
+        self.assertEqual(rec_tech_usernames, {"admin_a", "tech_a", "tech_a2"})
+        self.assertNotIn("recepcion_a", rec_tech_usernames)
+
+        # Clientes: listar, ver, crear (201) y editar (200) dentro de su organización
+        r_clients_list = self.client.get("/api/v1/clients/")
+        self.assertEqual(r_clients_list.status_code, status.HTTP_200_OK)
+        self.assertEqual([c["name"] for c in r_clients_list.data["results"]], ["Cliente Alpha"])
+
+        r_client_create = self.client.post(
+            "/api/v1/clients/",
+            {
+                "name": "Cliente Mostrador S.A.",
+                "contact_name": "Jorge Pérez",
+                "phone": "+502 5555 1234",
+            },
+            format="json",
+        )
+        self.assertEqual(r_client_create.status_code, status.HTTP_201_CREATED)
+        created_client_id = r_client_create.data["id"]
+
+        r_client_patch = self.client.patch(
+            f"/api/v1/clients/{created_client_id}/",
+            {"phone": "+502 5555 9999", "is_active": True},
+            format="json",
+        )
+        self.assertEqual(r_client_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_client_patch.data["phone"], "+502 5555 9999")
+
+        # Clientes: NO puede desactivar ni eliminar (403)
+        r_client_deactivate = self.client.patch(
+            f"/api/v1/clients/{created_client_id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(r_client_deactivate.status_code, status.HTTP_403_FORBIDDEN)
+
+        r_client_delete = self.client.delete(f"/api/v1/clients/{created_client_id}/")
+        self.assertEqual(r_client_delete.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Usuarios: 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/users/").status_code, status.HTTP_403_FORBIDDEN
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/users/",
+                {
+                    "username": "otro_user",
+                    "password": "Password123!",
+                    "role": User.Role.TECHNICIAN,
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Bitácoras de campo: 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/service-logs/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/service-logs/",
+                {
+                    "client": str(self.client_a.id),
+                    "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                    "findings": "Intento desde recepción",
+                    "started_at": timezone.now().isoformat(),
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Asignaciones de campo: 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/assignments/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/assignments/",
+                {
+                    "client": str(self.client_a.id),
+                    "technician": str(self.tech_a.id),
+                    "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                    "title": "Intento desde recepción",
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Reportes (ejecutivo y endpoints de bitácoras): 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/reports/executive/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/reports/service-logs/{existing_log.id}/pdf/"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/reports/service-logs/{existing_log.id}/notify/",
+                {},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )

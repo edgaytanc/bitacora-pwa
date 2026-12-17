@@ -6,7 +6,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
 from .models import Client, Organization, ServiceAssignment, ServiceLog, ServicePhoto, User
-from .permissions import is_org_admin
+from .permissions import is_org_admin, is_org_reception
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
@@ -178,6 +178,22 @@ class ClientSerializer(serializers.ModelSerializer):
         if not cleaned:
             raise serializers.ValidationError("El nombre del cliente es obligatorio.")
         return cleaned
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if request and is_org_reception(request.user) and "is_active" in attrs:
+            if self.instance is None and attrs["is_active"] is False:
+                raise PermissionDenied(
+                    "Solo los administradores pueden crear clientes desactivados."
+                )
+            if (
+                self.instance is not None
+                and attrs["is_active"] != self.instance.is_active
+            ):
+                raise PermissionDenied(
+                    "Solo los administradores pueden activar o desactivar clientes."
+                )
+        return attrs
 
 
 class ServicePhotoSerializer(serializers.ModelSerializer):
@@ -391,6 +407,12 @@ class ServiceAssignmentSerializer(serializers.ModelSerializer):
         ):
             raise serializers.ValidationError(
                 "No se puede asignar un servicio a un usuario inactivo."
+            )
+        if technician.role == User.Role.RECEPTION and (
+            self.instance is None or self.instance.technician_id != technician.id
+        ):
+            raise serializers.ValidationError(
+                "No se puede asignar un servicio en campo a un usuario con rol Recepción."
             )
         return technician
 

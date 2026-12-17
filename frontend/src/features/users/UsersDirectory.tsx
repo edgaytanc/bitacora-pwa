@@ -1,6 +1,28 @@
-import { CheckCircle2, Clock, Edit3, KeyRound, Mail, Power, Shield, Wrench } from 'lucide-react';
-import { USER_ROLE_LABELS, type OrganizationUser } from '../../types';
+import {
+  CheckCircle2,
+  Clock,
+  Edit3,
+  KeyRound,
+  Mail,
+  Power,
+  Shield,
+  UserCheck,
+  Wrench,
+} from 'lucide-react';
+import { USER_ROLE_LABELS, type OrganizationUser, type UserRole } from '../../types';
 import { formatLastLogin } from './useUsersManagement';
+
+function getRoleBadgeClasses(role: UserRole): string {
+  if (role === 'ADMIN') return 'border-accent/40 bg-accent-soft text-accent';
+  if (role === 'RECEPTION') return 'border-rule-2 bg-paper-3 text-ink';
+  return 'border-cool/40 bg-cool-soft text-cool';
+}
+
+function RoleIcon({ role }: { role: UserRole }) {
+  if (role === 'ADMIN') return <Shield className="h-3 w-3 shrink-0" />;
+  if (role === 'RECEPTION') return <UserCheck className="h-3 w-3 shrink-0 text-accent" />;
+  return <Wrench className="h-3 w-3 shrink-0" />;
+}
 
 interface UsersDirectoryProps {
   users: OrganizationUser[];
@@ -61,7 +83,6 @@ export function UsersDirectory({
               {users.map((u) => {
                 const isSelf = u.id === currentUserId;
                 const isBusy = togglingId === u.id;
-                const isUserAdmin = u.role === 'ADMIN';
                 const lastLoginLabel = formatLastLogin(u.last_login);
                 return (
                   <tr
@@ -104,17 +125,9 @@ export function UsersDirectory({
                     </td>
                     <td className="px-4 py-3">
                       <span
-                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${
-                          isUserAdmin
-                            ? 'border-accent/40 bg-accent-soft text-accent'
-                            : 'border-cool/40 bg-cool-soft text-cool'
-                        }`}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${getRoleBadgeClasses(u.role)}`}
                       >
-                        {isUserAdmin ? (
-                          <Shield className="h-3 w-3 shrink-0" />
-                        ) : (
-                          <Wrench className="h-3 w-3 shrink-0" />
-                        )}
+                        <RoleIcon role={u.role} />
                         {USER_ROLE_LABELS[u.role]}
                       </span>
                     </td>
@@ -184,7 +197,6 @@ export function UsersDirectory({
         {users.map((u) => {
           const isSelf = u.id === currentUserId;
           const isBusy = togglingId === u.id;
-          const isUserAdmin = u.role === 'ADMIN';
           const lastLoginLabel = formatLastLogin(u.last_login);
           return (
             <article
@@ -208,17 +220,9 @@ export function UsersDirectory({
 
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${
-                      isUserAdmin
-                        ? 'border-accent/40 bg-accent-soft text-accent'
-                        : 'border-cool/40 bg-cool-soft text-cool'
-                    }`}
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${getRoleBadgeClasses(u.role)}`}
                   >
-                    {isUserAdmin ? (
-                      <Shield className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <Wrench className="h-3 w-3 shrink-0" />
-                    )}
+                    <RoleIcon role={u.role} />
                     {USER_ROLE_LABELS[u.role]}
                   </span>
                   <span

@@ -95,7 +95,7 @@ function WorkshopOrderDetailSkeleton() {
 export function WorkshopOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isReception } = useAuth();
   const { isOnline } = useSync();
 
   const [order, setOrder] = useState<WorkshopOrderDetail | null>(null);
@@ -180,20 +180,23 @@ export function WorkshopOrderDetailPage() {
   // Abrir automáticamente panel de entrega y firma cuando llega desde el tablero (?deliver=1)
   useEffect(() => {
     if (!order || searchParams.get('deliver') !== '1') return;
-    if (canModifyWorkshopOrder(order, user?.id, isAdmin) && order.status !== 'DELIVERED') {
+    if (
+      canModifyWorkshopOrder(order, user?.id, isAdmin, isReception) &&
+      order.status !== 'DELIVERED'
+    ) {
       setShowDeliveryPanel(true);
     }
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('deliver');
     setSearchParams(nextParams, { replace: true });
-  }, [order, searchParams, setSearchParams, user?.id, isAdmin]);
+  }, [order, searchParams, setSearchParams, user?.id, isAdmin, isReception]);
 
   // Cargar técnicos disponibles para reasignación (solo cuando hay conexión)
   useEffect(() => {
     if (!isOnline || !user) return;
     const controller = new AbortController();
 
-    if (isAdmin) {
+    if (isAdmin || isReception) {
       fetchOrganizationTechnicians(controller.signal)
         .then((users) => {
           if (controller.signal.aborted) return;
@@ -216,7 +219,7 @@ export function WorkshopOrderDetailPage() {
     }
 
     return () => controller.abort();
-  }, [isAdmin, isOnline, user]);
+  }, [isAdmin, isReception, isOnline, user]);
 
   // Limpieza de descargas PDF y ObjectURLs al desmontar
   useEffect(() => {
@@ -579,7 +582,7 @@ export function WorkshopOrderDetailPage() {
     );
   }
 
-  const canModify = canModifyWorkshopOrder(order, user?.id, isAdmin);
+  const canModify = canModifyWorkshopOrder(order, user?.id, isAdmin, isReception);
   const canEditOrderContent = canModify && order.status !== 'DELIVERED';
 
   return (
@@ -705,7 +708,7 @@ export function WorkshopOrderDetailPage() {
             order={order}
             canEdit={canEditOrderContent}
             isOnline={isOnline}
-            isAdmin={isAdmin}
+            isAdmin={isAdmin || isReception}
             isSaving={savingOrder}
             assignableTechnicians={assignableTechnicians}
             onSaveOrder={handleSaveOrderDetails}

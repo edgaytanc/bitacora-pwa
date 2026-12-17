@@ -5,6 +5,8 @@ import uuid
 from django.core.files.base import ContentFile
 from rest_framework import serializers
 
+from logs.models import User
+
 from .models import (
     WorkshopOrder,
     WorkshopOrderItem,
@@ -297,5 +299,11 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
         ):
             raise serializers.ValidationError(
                 "No se puede asignar una orden a un usuario inactivo."
+            )
+        if technician.role == User.Role.RECEPTION and (
+            self.instance is None or self.instance.assigned_technician_id != technician.id
+        ):
+            raise serializers.ValidationError(
+                "No se puede asignar una orden de taller a un usuario con rol Recepción."
             )
         return technician

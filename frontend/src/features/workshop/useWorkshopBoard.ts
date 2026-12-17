@@ -57,7 +57,7 @@ function normalizeText(value: string | null | undefined): string {
 }
 
 export function useWorkshopBoard() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isReception } = useAuth();
   const { isOnline } = useSync();
 
   const [orders, setOrders] = useState<WorkshopOrder[]>([]);
@@ -135,10 +135,10 @@ export function useWorkshopBoard() {
     [isOnline]
   );
 
-  // Cargar técnicos (solo ADMIN tiene acceso a /api/v1/technicians/)
+  // Cargar técnicos (ADMIN y RECEPTION tienen acceso a /api/v1/technicians/, que excluye RECEPTION)
   const loadTechnicians = useCallback(
     async (signal?: AbortSignal) => {
-      if (!isAdmin || !isOnline) return;
+      if ((!isAdmin && !isReception) || !isOnline) return;
       try {
         const list = await fetchOrganizationTechnicians(signal);
         if (signal?.aborted) return;
@@ -147,7 +147,7 @@ export function useWorkshopBoard() {
         if (isAbortError(err) || signal?.aborted) return;
       }
     },
-    [isAdmin, isOnline]
+    [isAdmin, isReception, isOnline]
   );
 
   const loadOrders = useCallback(
@@ -222,7 +222,7 @@ export function useWorkshopBoard() {
       byId.set(tech.id, label);
     }
 
-    if (user && !byId.has(user.id)) {
+    if (user && !isReception && !byId.has(user.id)) {
       const selfLabel =
         `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username;
       byId.set(user.id, selfLabel);
@@ -240,11 +240,11 @@ export function useWorkshopBoard() {
     return Array.from(byId.entries())
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  }, [orgTechnicians, orders, user]);
+  }, [isReception, orgTechnicians, orders, user]);
 
   // Técnicos activos asignables al crear una nueva orden
   const assignableTechnicians = useMemo<WorkshopTechnicianOption[]>(() => {
-    if (isAdmin) {
+    if (isAdmin || isReception) {
       return orgTechnicians
         .filter((t) => t.is_active)
         .map((t) => ({
@@ -257,7 +257,7 @@ export function useWorkshopBoard() {
     const selfLabel =
       `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username;
     return [{ id: user.id, name: `${selfLabel} (Yo)` }];
-  }, [isAdmin, orgTechnicians, user]);
+  }, [isAdmin, isReception, orgTechnicians, user]);
 
   // Órdenes filtradas por búsqueda, técnico y urgentes (antes del filtro KPI de estado)
   const baseFilteredOrders = useMemo(() => {
@@ -378,7 +378,7 @@ export function useWorkshopBoard() {
         return;
       }
 
-      if (!canModifyWorkshopOrder(targetOrder, user?.id, isAdmin)) {
+      if (!canModifyWorkshopOrder(targetOrder, user?.id, isAdmin, isReception)) {
         setFeedback({
           type: 'err',
           text: `No tienes permiso para mover la orden ${formatOrderCode(targetOrder.order_number)} porque está asignada a otro técnico.`,
@@ -437,7 +437,7 @@ export function useWorkshopBoard() {
         setUpdatingOrderIds(new Set(updatingIdsRef.current));
       }
     },
-    [flashUpdatedOrder, isAdmin, isOnline, user?.id]
+    [flashUpdatedOrder, isAdmin, isReception, isOnline, user?.id]
   );
 
   // Intercepta transición a DELIVERED desde el tablero para exigir confirmación o firma en detalle (C-01)
@@ -454,7 +454,7 @@ export function useWorkshopBoard() {
         return;
       }
 
-      if (!canModifyWorkshopOrder(targetOrder, user?.id, isAdmin)) {
+      if (!canModifyWorkshopOrder(targetOrder, user?.id, isAdmin, isReception)) {
         setFeedback({
           type: 'err',
           text: `No tienes permiso para mover la orden ${formatOrderCode(targetOrder.order_number)} porque está asignada a otro técnico.`,
@@ -469,7 +469,7 @@ export function useWorkshopBoard() {
 
       await executeStatusChange(orderId, targetStatus);
     },
-    [executeStatusChange, isAdmin, isOnline, user?.id]
+    [executeStatusChange, isAdmin, isReception, isOnline, user?.id]
   );
 
   const confirmDeliveryWithoutSignature = useCallback(
@@ -522,6 +522,7 @@ export function useWorkshopBoard() {
   return {
     user,
     isAdmin,
+    isReception,
     isOnline,
     orders,
     filteredOrders,

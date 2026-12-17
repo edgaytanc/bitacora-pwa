@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'TECHNICIAN';
+export type UserRole = 'ADMIN' | 'TECHNICIAN' | 'RECEPTION';
 
 export interface Organization {
   id: string;
@@ -301,6 +301,7 @@ export const ASSIGNMENT_STATUS_LABELS: Record<AssignmentStatus, string> = {
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: 'Administrador',
   TECHNICIAN: 'Técnico',
+  RECEPTION: 'Recepción',
 };
 
 export const DEFAULT_CHECKLIST_ITEMS: ChecklistItem[] = [

@@ -1,5 +1,6 @@
 import { AlertTriangle, CloudOff, RefreshCw, X } from 'lucide-react';
 import { ClientFormModal } from '../components/ClientFormModal';
+import { useAuth } from '../context/AuthContext';
 import { ClientsDirectory } from '../features/clients/ClientsDirectory';
 import { ClientsEmptyOrErrorState } from '../features/clients/ClientsEmptyOrErrorState';
 import { ClientsFiltersBar } from '../features/clients/ClientsFiltersBar';
@@ -10,6 +11,7 @@ import { ToggleClientStatusModal } from '../features/clients/ToggleClientStatusM
 import { useClientsManagement } from '../features/clients/useClientsManagement';
 
 export function ClientsPage() {
+  const { isAdmin } = useAuth();
   const vm = useClientsManagement();
 
   return (
@@ -112,6 +114,7 @@ export function ClientsPage() {
           isRefreshing={vm.refreshing}
           togglingId={vm.togglingId}
           lastCacheUpdatedAt={vm.lastCacheUpdatedAt}
+          canToggleStatus={isAdmin}
           onEdit={vm.openEditModal}
           onToggleStatus={vm.openToggleModal}
         />
@@ -124,14 +127,16 @@ export function ClientsPage() {
         onSaved={vm.handleClientSaved}
       />
 
-      <ToggleClientStatusModal
-        client={vm.toggleTarget}
-        isOnline={vm.isOnline}
-        isSubmitting={Boolean(vm.togglingId)}
-        error={vm.toggleError}
-        onClose={vm.closeToggleModal}
-        onConfirm={() => void vm.handleConfirmToggleActive()}
-      />
+      {isAdmin && (
+        <ToggleClientStatusModal
+          client={vm.toggleTarget}
+          isOnline={vm.isOnline}
+          isSubmitting={Boolean(vm.togglingId)}
+          error={vm.toggleError}
+          onClose={vm.closeToggleModal}
+          onConfirm={() => void vm.handleConfirmToggleActive()}
+        />
+      )}
     </div>
   );
 }

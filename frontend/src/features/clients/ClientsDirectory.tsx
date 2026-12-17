@@ -17,6 +17,7 @@ interface ClientsDirectoryProps {
   isRefreshing: boolean;
   togglingId: string | null;
   lastCacheUpdatedAt: string | null;
+  canToggleStatus?: boolean;
   onEdit: (client: LocalClient) => void;
   onToggleStatus: (client: LocalClient) => void;
 }
@@ -27,6 +28,7 @@ export function ClientsDirectory({
   isRefreshing,
   togglingId,
   lastCacheUpdatedAt,
+  canToggleStatus = true,
   onEdit,
   onToggleStatus,
 }: ClientsDirectoryProps) {
@@ -143,21 +145,23 @@ export function ClientsDirectory({
                         <span>Editar</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => onToggleStatus(client)}
-                        disabled={!isOnline || isBusy}
-                        className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-pill border px-2.5 py-1 text-xs font-medium transition-colors duration-micro disabled:cursor-not-allowed disabled:opacity-50 ${
-                          isAct
-                            ? 'border-bad/40 bg-bad-soft text-bad hover:bg-bad/15'
-                            : 'border-ok/40 bg-ok-soft text-ok hover:bg-ok/15'
-                        }`}
-                      >
-                        <Power className="h-3.5 w-3.5" />
-                        <span>
-                          {isBusy ? 'Actualizando…' : isAct ? 'Desactivar' : 'Activar'}
-                        </span>
-                      </button>
+                      {canToggleStatus && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleStatus(client)}
+                          disabled={!isOnline || isBusy}
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-pill border px-2.5 py-1 text-xs font-medium transition-colors duration-micro disabled:cursor-not-allowed disabled:opacity-50 ${
+                            isAct
+                              ? 'border-bad/40 bg-bad-soft text-bad hover:bg-bad/15'
+                              : 'border-ok/40 bg-ok-soft text-ok hover:bg-ok/15'
+                          }`}
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          <span>
+                            {isBusy ? 'Actualizando…' : isAct ? 'Desactivar' : 'Activar'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -241,19 +245,21 @@ export function ClientsDirectory({
                   <span>Editar</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onToggleStatus(client)}
-                  disabled={!isOnline || isBusy}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-pill border px-3 py-1.5 text-xs font-medium transition-colors duration-micro disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px] ${
-                    isAct
-                      ? 'border-bad/40 bg-bad-soft text-bad hover:bg-bad/15'
-                      : 'border-ok/40 bg-ok-soft text-ok hover:bg-ok/15'
-                  }`}
-                >
-                  <Power className="h-3.5 w-3.5" />
-                  <span>{isBusy ? 'Actualizando…' : isAct ? 'Desactivar' : 'Activar'}</span>
-                </button>
+                {canToggleStatus && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleStatus(client)}
+                    disabled={!isOnline || isBusy}
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-pill border px-3 py-1.5 text-xs font-medium transition-colors duration-micro disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[36px] ${
+                      isAct
+                        ? 'border-bad/40 bg-bad-soft text-bad hover:bg-bad/15'
+                        : 'border-ok/40 bg-ok-soft text-ok hover:bg-ok/15'
+                    }`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    <span>{isBusy ? 'Actualizando…' : isAct ? 'Desactivar' : 'Activar'}</span>
+                  </button>
+                )}
               </div>
             </article>
           );

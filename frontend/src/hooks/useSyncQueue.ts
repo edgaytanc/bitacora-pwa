@@ -67,7 +67,15 @@ const DEFAULT_QUEUE_COUNTS = {
   errorAssignmentsCount: 0,
 };
 
-export function useSyncQueue(enabled: boolean): SyncQueueState {
+export interface UseSyncQueueOptions {
+  clientsOnly?: boolean;
+}
+
+export function useSyncQueue(
+  enabled: boolean,
+  options?: UseSyncQueueOptions
+): SyncQueueState {
+  const clientsOnly = Boolean(options?.clientsOnly);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -424,36 +432,38 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
     setLastPullError(null);
 
     try {
-      // Paso 1 (Prioridad): Subir bitácoras locales pendientes o con error en orden cronológico
-      const queue = await db.serviceLogs
-        .where('syncStatus')
-        .anyOf(['PENDING', 'ERROR', 'SYNCING'])
-        .sortBy('updatedAt');
-
       let uploadedLogs = 0;
       let failedLogs = 0;
-
-      for (const item of queue) {
-        if (!navigator.onLine || signal.aborted) break;
-        try {
-          await uploadSingleLogInternal(item);
-          uploadedLogs += 1;
-        } catch {
-          failedLogs += 1;
-        }
-      }
-
-      if (signal.aborted) return;
-
-      // Paso 2 (Prioridad): Sincronizar cambios locales de estado en asignaciones
       let assignResult = { uploaded: 0, failed: 0 };
-      try {
-        assignResult = await syncPendingAssignments();
-      } catch {
-        // Cada asignación guarda su propio syncError en IndexedDB
-      }
 
-      if (signal.aborted) return;
+      if (!clientsOnly) {
+        // Paso 1 (Prioridad): Subir bitácoras locales pendientes o con error en orden cronológico
+        const queue = await db.serviceLogs
+          .where('syncStatus')
+          .anyOf(['PENDING', 'ERROR', 'SYNCING'])
+          .sortBy('updatedAt');
+
+        for (const item of queue) {
+          if (!navigator.onLine || signal.aborted) break;
+          try {
+            await uploadSingleLogInternal(item);
+            uploadedLogs += 1;
+          } catch {
+            failedLogs += 1;
+          }
+        }
+
+        if (signal.aborted) return;
+
+        // Paso 2 (Prioridad): Sincronizar cambios locales de estado en asignaciones
+        try {
+          assignResult = await syncPendingAssignments();
+        } catch {
+          // Cada asignación guarda su propio syncError en IndexedDB
+        }
+
+        if (signal.aborted) return;
+      }
 
       const pullErrors: string[] = [];
 
@@ -470,31 +480,33 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
 
       if (signal.aborted) return;
 
-      // Paso 4: Descargar las bitácoras recientes sincronizadas del servidor
-      try {
-        const pullResult = await pullRemoteLogs(signal);
-        if (pullResult && !signal.aborted) {
-          setTotalRemoteLogsCount(pullResult.totalRemoteCount);
-          setIsLogsCacheTruncated(pullResult.isTruncated);
+      if (!clientsOnly) {
+        // Paso 4: Descargar las bitácoras recientes sincronizadas del servidor
+        try {
+          const pullResult = await pullRemoteLogs(signal);
+          if (pullResult && !signal.aborted) {
+            setTotalRemoteLogsCount(pullResult.totalRemoteCount);
+            setIsLogsCacheTruncated(pullResult.isTruncated);
+          }
+        } catch (err) {
+          if (!isAbortError(err) && !signal.aborted) {
+            pullErrors.push(
+              extractApiError(err, 'No se pudieron actualizar las bitácoras desde el servidor.')
+            );
+          }
         }
-      } catch (err) {
-        if (!isAbortError(err) && !signal.aborted) {
-          pullErrors.push(
-            extractApiError(err, 'No se pudieron actualizar las bitácoras desde el servidor.')
-          );
-        }
-      }
 
-      if (signal.aborted) return;
+        if (signal.aborted) return;
 
-      // Paso 5: Actualizar asignaciones cacheadas offline en IndexedDB
-      try {
-        await refreshAssignments(signal);
-      } catch (err) {
-        if (!isAbortError(err) && !signal.aborted) {
-          pullErrors.push(
-            extractApiError(err, 'No se pudieron actualizar las asignaciones desde el servidor.')
-          );
+        // Paso 5: Actualizar asignaciones cacheadas offline en IndexedDB
+        try {
+          await refreshAssignments(signal);
+        } catch (err) {
+          if (!isAbortError(err) && !signal.aborted) {
+            pullErrors.push(
+              extractApiError(err, 'No se pudieron actualizar las asignaciones desde el servidor.')
+            );
+          }
         }
       }
 
@@ -565,6 +577,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
       }
     }
   }, [
+    clientsOnly,
     enabled,
     pullRemoteLogs,
     refreshAssignments,
