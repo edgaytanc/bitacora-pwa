@@ -50,6 +50,7 @@ import {
 } from '../features/workshop/utils';
 import { WorkshopEquipmentCard } from '../features/workshop/detail/WorkshopEquipmentCard';
 import { WorkshopPhotoGallerySection } from '../features/workshop/detail/WorkshopPhotoGallerySection';
+import { WorkshopDiagnosisSection } from '../features/workshop/detail/WorkshopDiagnosisSection';
 import { WorkshopItemsTable } from '../features/workshop/detail/WorkshopItemsTable';
 import { WorkshopSignaturesSection } from '../features/workshop/detail/WorkshopSignaturesSection';
 import { WorkshopOrderSidebar } from '../features/workshop/detail/WorkshopOrderSidebar';
@@ -109,6 +110,7 @@ export function WorkshopOrderDetailPage() {
 
   // Estados de mutación
   const [savingOrder, setSavingOrder] = useState(false);
+  const [savingDiagnosis, setSavingDiagnosis] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
@@ -249,6 +251,35 @@ export function WorkshopOrderDetailPage() {
       return false;
     } finally {
       setSavingOrder(false);
+    }
+  };
+
+  const handleSaveDiagnosis = async (payload: {
+    technical_diagnosis: string;
+    resolution_notes: string;
+  }): Promise<boolean> => {
+    if (!order || savingDiagnosis) return false;
+    setSavingDiagnosis(true);
+    setFeedback(null);
+    try {
+      const updated = await updateWorkshopOrder(order.id, payload);
+      setOrder(updated);
+      setFeedback({
+        type: 'ok',
+        text: 'Diagnóstico y resolución técnica guardados correctamente.',
+      });
+      return true;
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: extractApiError(
+          err,
+          'No se pudo guardar el diagnóstico y la resolución técnica.'
+        ),
+      });
+      return false;
+    } finally {
+      setSavingDiagnosis(false);
     }
   };
 
@@ -691,7 +722,16 @@ export function WorkshopOrderDetailPage() {
             onDeletePhoto={handleDeletePhoto}
           />
 
-          {/* 3. Tabla interactiva de Trabajos / Piezas de repuesto */}
+          {/* 3. Diagnóstico y Resolución del Técnico */}
+          <WorkshopDiagnosisSection
+            order={order}
+            canEdit={canEditOrderContent}
+            isOnline={isOnline}
+            isSaving={savingDiagnosis}
+            onSaveDiagnosis={handleSaveDiagnosis}
+          />
+
+          {/* 4. Tabla interactiva de Trabajos / Piezas de repuesto */}
           <WorkshopItemsTable
             items={order.items}
             canEdit={canEditOrderContent}

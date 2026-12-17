@@ -84,6 +84,8 @@ export interface WorkshopOrder {
   backup_notes?: string;
   physical_condition?: string;
   general_notes?: string;
+  technical_diagnosis?: string;
+  resolution_notes?: string;
   intake_signature?: string | null;
   delivery_signature?: string | null;
   items?: WorkshopOrderItem[];
@@ -96,6 +98,8 @@ export interface WorkshopOrderDetail extends WorkshopOrder {
   backup_notes: string;
   physical_condition: string;
   general_notes: string;
+  technical_diagnosis: string;
+  resolution_notes: string;
   intake_signature: string | null;
   delivery_signature: string | null;
   items: WorkshopOrderItem[];
@@ -126,6 +130,8 @@ export interface CreateWorkshopOrderPayload {
   reported_fault: string;
   physical_condition?: string;
   general_notes?: string;
+  technical_diagnosis?: string;
+  resolution_notes?: string;
   intake_signature?: string | null;
 }
 

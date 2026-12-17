@@ -726,6 +726,35 @@
     </div>
   </section>
 
+  {% if technical_diagnosis or resolution_notes %}
+  <!-- 3b. Diagnóstico Técnico y Resolución -->
+  <section class="section">
+    <h2 class="section-title">Diagnóstico Técnico y Resolución</h2>
+    <div class="two-col-grid">
+      {% if technical_diagnosis %}
+      <div class="col-half">
+        <div class="reception-card">
+          <div class="note-box">
+            <div class="note-label">Diagnóstico / Hallazgos del técnico</div>
+            <div class="note-body">{{ technical_diagnosis|linebreaksbr }}</div>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+      {% if resolution_notes %}
+      <div class="col-half">
+        <div class="reception-card">
+          <div class="note-box">
+            <div class="note-label">Trabajo realizado / Solución aplicada</div>
+            <div class="note-body">{{ resolution_notes|linebreaksbr }}</div>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   <!-- 4. Tabla de Trabajos / Piezas de repuesto -->
   <section class="section">
     <h2 class="section-title">Trabajos / Piezas de Repuesto</h2>

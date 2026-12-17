@@ -93,6 +93,14 @@ class WorkshopOrder(models.Model):
     physical_condition = models.TextField("Condición física", blank=True)
     general_notes = models.TextField("Notas generales", blank=True)
 
+    # Diagnóstico y resolución técnica
+    technical_diagnosis = models.TextField(
+        "Diagnóstico técnico", blank=True, default=""
+    )
+    resolution_notes = models.TextField(
+        "Trabajo realizado / Resolución", blank=True, default=""
+    )
+
     # Firmas y entrega
     intake_signature = models.ImageField(
         "Firma de recepción",

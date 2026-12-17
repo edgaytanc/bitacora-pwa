@@ -3,6 +3,7 @@ from decimal import Decimal
 import io
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.template.loader import render_to_string
 from django.test import override_settings
 from PIL import Image
 from rest_framework import status
@@ -695,3 +696,121 @@ class WorkshopAPITests(APITestCase):
         self.client.credentials()
         unauth_pdf = self.client.get(f"/api/workshop/orders/{order_id}/pdf/")
         self.assertEqual(unauth_pdf.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_technical_diagnosis_and_resolution_notes_crud_and_pdf(self):
+        self.authenticate("ws_admin_a")
+
+        # 1. Al crear sin diagnóstico ni resolución, ambos inician vacíos ("")
+        create_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(intake_signature=None),
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        order_id = create_resp.data["id"]
+        self.assertEqual(create_resp.data["technical_diagnosis"], "")
+        self.assertEqual(create_resp.data["resolution_notes"], "")
+
+        # Verificar que el HTML de la boleta omite el bloque cuando ambos están vacíos
+        order = WorkshopOrder.objects.get(pk=order_id)
+        empty_html = render_to_string(
+            "workshop/workshop_order_pdf.html",
+            {
+                "order": order,
+                "org": order.organization,
+                "client": order.client,
+                "company": {"name": "Taller Test", "currency_symbol": "Q"},
+                "terms": {"title": "Términos", "clauses": []},
+                "technician_name": "Carlos Tecnico",
+                "created_at_local": order.created_at,
+                "delivered_at_local": None,
+                "items": [],
+                "total_display": "0.00",
+                "technical_diagnosis": "",
+                "resolution_notes": "",
+                "barcode_uri": "",
+            },
+        )
+        self.assertNotIn("Diagnóstico Técnico y Resolución", empty_html)
+
+        # 2. El técnico asignado puede guardar diagnóstico y resolución vía PATCH
+        self.authenticate("ws_tech_a1")
+        patch_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/",
+            {
+                "technical_diagnosis": "Cortocircuito en MOSFET de entrada de 19V y batería degradada al 32%.",
+                "resolution_notes": "Se reemplazó MOSFET de alimentación, se limpió placa y se validó carga estable.",
+            },
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            patch_resp.data["technical_diagnosis"],
+            "Cortocircuito en MOSFET de entrada de 19V y batería degradada al 32%.",
+        )
+        self.assertEqual(
+            patch_resp.data["resolution_notes"],
+            "Se reemplazó MOSFET de alimentación, se limpió placa y se validó carga estable.",
+        )
+
+        # Verificar persistencia en base de datos y lectura GET detalle
+        order.refresh_from_db()
+        self.assertIn("MOSFET", order.technical_diagnosis)
+        self.assertIn("carga estable", order.resolution_notes)
+
+        detail_resp = self.client.get(f"/api/workshop/orders/{order_id}/")
+        self.assertEqual(detail_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_resp.data["technical_diagnosis"], order.technical_diagnosis)
+        self.assertEqual(detail_resp.data["resolution_notes"], order.resolution_notes)
+
+        # 3. Otro técnico no asignado NO puede modificar diagnóstico ni resolución (403)
+        self.authenticate("ws_tech_a2")
+        forbidden_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/",
+            {"technical_diagnosis": "Edición no autorizada"},
+            format="json",
+        )
+        self.assertEqual(forbidden_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 4. Admin puede actualizar ambos campos y crear orden con valores iniciales
+        self.authenticate("ws_admin_a")
+        admin_patch = self.client.patch(
+            f"/api/workshop/orders/{order_id}/",
+            {
+                "resolution_notes": "Reemplazo de MOSFET, pasta térmica nueva y prueba de estrés de 2 horas sin fallos.",
+            },
+            format="json",
+        )
+        self.assertEqual(admin_patch.status_code, status.HTTP_200_OK)
+        self.assertIn("prueba de estrés", admin_patch.data["resolution_notes"])
+        # technical_diagnosis se mantiene intacto tras PATCH parcial
+        self.assertIn("MOSFET", admin_patch.data["technical_diagnosis"])
+
+        # 5. El HTML y el PDF incluyen el bloque técnico/resolución cuando hay contenido
+        order.refresh_from_db()
+        filled_html = render_to_string(
+            "workshop/workshop_order_pdf.html",
+            {
+                "order": order,
+                "org": order.organization,
+                "client": order.client,
+                "company": {"name": "Taller Test", "currency_symbol": "Q"},
+                "terms": {"title": "Términos", "clauses": []},
+                "technician_name": "Carlos Tecnico",
+                "created_at_local": order.created_at,
+                "delivered_at_local": None,
+                "items": [],
+                "total_display": "0.00",
+                "technical_diagnosis": order.technical_diagnosis.strip(),
+                "resolution_notes": order.resolution_notes.strip(),
+                "barcode_uri": "",
+            },
+        )
+        self.assertIn("Diagnóstico Técnico y Resolución", filled_html)
+        self.assertIn("Cortocircuito en MOSFET", filled_html)
+        self.assertIn("prueba de estrés", filled_html)
+
+        pdf_resp = self.client.get(f"/api/workshop/orders/{order_id}/pdf/")
+        self.assertEqual(pdf_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))

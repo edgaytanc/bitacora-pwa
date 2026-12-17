@@ -525,14 +525,14 @@ export function WorkshopEquipmentCard({
                 htmlFor="edit-general-notes"
                 className="mb-1 block text-xs font-medium text-muted"
               >
-                Observaciones generales / Diagnóstico
+                Observaciones generales
               </label>
               <textarea
                 id="edit-general-notes"
                 rows={3}
                 value={generalNotes}
                 onChange={(e) => setGeneralNotes(e.target.value)}
-                placeholder="Hallazgos técnicos, notas para cotización o indicaciones del cliente..."
+                placeholder="Indicaciones de recepción, horarios de contacto o notas para el cliente..."
                 className="field-input resize-y"
               />
             </div>

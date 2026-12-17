@@ -471,13 +471,16 @@ export function NewWorkshopOrderModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="workshop-new-order-title"
-          onClick={requestClose}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              requestClose();
+            }
+          }}
           className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
         >
           <div
             ref={modalCardRef}
             tabIndex={-1}
-            onClick={(e) => e.stopPropagation()}
             className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-rule-2 bg-paper-2 text-ink focus:outline-none sm:rounded-card"
           >
             {/* Cabecera fija */}
@@ -910,9 +913,11 @@ export function NewWorkshopOrderModal({
                   photos={intakePhotos}
                   onChange={setIntakePhotos}
                   maxPhotos={4}
+                  showTagSelector={false}
+                  emptyHint="Toma o adjunta hasta 4 fotografías del estado inicial del equipo al recibirlo."
                 />
                 <p className="mt-2 text-xs text-muted">
-                  Las fotografías adjuntas se guardarán como evidencia de ingreso y la primera será la portada en el tablero de taller.
+                  Las fotografías adjuntas aquí se guardan como evidencia de ingreso y la primera será la portada en el tablero. El diagnóstico técnico, la cotización de trabajos/repuestos y las fotografías de diagnóstico o entrega se gestionan dentro del detalle de la orden.
                 </p>
               </section>
 

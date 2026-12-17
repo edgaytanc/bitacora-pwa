@@ -71,36 +71,36 @@ export function WorkshopSkeleton({
     <div
       aria-busy="true"
       aria-label="Cargando tablero Kanban de taller"
-      className="flex gap-3 overflow-x-auto pb-2"
+      className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5"
     >
       {[1, 2, 3, 4, 5].map((col) => (
         <div
           key={col}
-          className="flex w-[268px] shrink-0 flex-col rounded-card border border-rule bg-paper-3/50 lg:w-auto lg:min-w-[216px] lg:flex-1"
+          className="flex min-w-0 flex-col rounded-card border border-rule bg-paper-3/50"
         >
-          <div className="flex items-center justify-between border-b border-rule px-3 py-2.5">
-            <div className="h-3.5 w-20 animate-pulse rounded bg-paper-3 motion-reduce:animate-none" />
-            <div className="h-5 w-6 animate-pulse rounded bg-paper-3 motion-reduce:animate-none" />
+          <div className="flex items-center justify-between border-b border-rule px-2.5 py-2">
+            <div className="h-3.5 w-20 max-w-full animate-pulse rounded bg-paper-3 motion-reduce:animate-none" />
+            <div className="h-5 w-6 shrink-0 animate-pulse rounded bg-paper-3 motion-reduce:animate-none" />
           </div>
-          <div className="space-y-2.5 p-2.5">
+          <div className="space-y-2 p-2">
             {[1, 2].map((card) => (
               <div
                 key={card}
-                className="animate-pulse space-y-2.5 rounded-card border border-rule bg-paper-2 p-3 motion-reduce:animate-none"
+                className="min-w-0 animate-pulse space-y-2 rounded-card border border-rule bg-paper-2 p-3 motion-reduce:animate-none xl:p-2.5"
               >
-                <div className="flex items-center justify-between">
-                  <div className="h-4 w-16 rounded bg-paper-3" />
-                  <div className="h-4 w-12 rounded bg-paper-3" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-4 w-14 rounded bg-paper-3" />
+                  <div className="h-4 w-10 rounded bg-paper-3" />
                 </div>
-                {card === 1 && <div className="h-24 w-full rounded-pill bg-paper-3" />}
+                {card === 1 && <div className="h-24 w-full rounded-pill bg-paper-3 xl:h-20" />}
                 <div className="space-y-1.5">
                   <div className="h-4 w-4/5 rounded bg-paper-3" />
                   <div className="h-3.5 w-3/5 rounded bg-paper-3" />
                 </div>
                 <div className="h-8 w-full rounded-pill bg-paper-3" />
-                <div className="flex items-center justify-between border-t border-rule pt-2">
-                  <div className="h-3 w-24 rounded bg-paper-3" />
-                  <div className="h-3.5 w-16 rounded bg-paper-3" />
+                <div className="flex items-center justify-between gap-2 border-t border-rule pt-2">
+                  <div className="h-3 w-20 rounded bg-paper-3" />
+                  <div className="h-3.5 w-14 rounded bg-paper-3" />
                 </div>
               </div>
             ))}

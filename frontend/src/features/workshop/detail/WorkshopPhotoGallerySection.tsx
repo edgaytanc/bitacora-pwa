@@ -275,6 +275,8 @@ export function WorkshopPhotoGallerySection({
               if (next.length === 0) setDiscardUploaderConfirm(false);
             }}
             maxPhotos={6}
+            showTagSelector={false}
+            emptyHint={`Toma o adjunta hasta 6 fotografías para guardarlas en la categoría «${CATEGORY_LABEL_MAP[uploadCategory]}».`}
           />
 
           {discardUploaderConfirm && pendingPhotos.length > 0 && (

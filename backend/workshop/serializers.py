@@ -222,6 +222,8 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
             "reported_fault",
             "physical_condition",
             "general_notes",
+            "technical_diagnosis",
+            "resolution_notes",
             "intake_signature",
             "delivery_signature",
             "delivered_to_name",

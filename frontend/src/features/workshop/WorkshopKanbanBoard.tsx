@@ -109,13 +109,13 @@ export function WorkshopKanbanBoard({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="w-full min-w-0 space-y-3">
       {cancelledCount > 0 && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2.5 rounded-card border border-rule bg-paper-2 px-4 py-2.5 text-xs text-ink-2"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Info className="h-4 w-4 shrink-0 text-muted" />
             <span>
               Hay <span className="measured font-medium text-ink">{cancelledCount}</span>{' '}
@@ -135,8 +135,8 @@ export function WorkshopKanbanBoard({
         </div>
       )}
 
-      <section aria-label="Tablero Kanban de taller" className="-mx-1 overflow-x-auto px-1 pb-2">
-        <div className="flex min-w-max gap-3 lg:min-w-0">
+      <section aria-label="Tablero Kanban de taller" className="w-full min-w-0">
+        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
           {WORKSHOP_KANBAN_COLUMNS.map((column) => {
             const columnOrders = ordersByColumn[column.status];
             const isDropTarget = dragOverColumn === column.status;
@@ -149,7 +149,7 @@ export function WorkshopKanbanBoard({
                 onDragOver={(e) => handleColumnDragOver(e, column.status)}
                 onDragLeave={(e) => handleColumnDragLeave(e, column.status)}
                 onDrop={(e) => handleColumnDrop(e, column.status)}
-                className={`flex w-[268px] shrink-0 flex-col rounded-card border transition-colors duration-micro lg:w-auto lg:min-w-[216px] lg:flex-1 ${
+                className={`flex min-w-0 flex-col rounded-card border transition-colors duration-micro ${
                   isDropTarget
                     ? 'border-accent bg-accent-soft/25'
                     : activeStatusFilter === column.status
@@ -158,13 +158,16 @@ export function WorkshopKanbanBoard({
                 } ${isDimmedByFilter ? 'opacity-65' : ''}`}
               >
                 {/* Encabezado de columna */}
-                <div className="flex items-center justify-between gap-2 border-b border-rule px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center justify-between gap-2 border-b border-rule px-2.5 py-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <span
                       aria-hidden="true"
                       className={`h-2 w-2 shrink-0 rounded-full ${column.dotClass}`}
                     />
-                    <h2 className="max-w-none truncate text-xs font-medium tracking-normal text-ink">
+                    <h2
+                      title={column.fullLabel}
+                      className="max-w-none truncate text-xs font-medium tracking-normal text-ink"
+                    >
                       {column.label}
                     </h2>
                   </div>
@@ -176,7 +179,7 @@ export function WorkshopKanbanBoard({
                 </div>
 
                 {/* Tarjetas de la columna */}
-                <div className="flex flex-1 flex-col gap-2.5 p-2.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
                   {columnOrders.length > 0 ? (
                     columnOrders.map((order) => (
                       <WorkshopOrderCard
@@ -194,7 +197,7 @@ export function WorkshopKanbanBoard({
                     ))
                   ) : (
                     <div
-                      className={`flex flex-1 flex-col items-center justify-center rounded-pill border border-dashed px-3 py-8 text-center text-xs transition-colors duration-micro ${
+                      className={`flex min-h-[112px] flex-1 flex-col items-center justify-center rounded-pill border border-dashed px-2.5 py-6 text-center text-xs transition-colors duration-micro ${
                         isDropTarget
                           ? 'border-accent bg-accent-soft/30 text-accent'
                           : 'border-rule text-muted'

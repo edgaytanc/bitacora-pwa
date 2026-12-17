@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import imageCompression from 'browser-image-compression';
 import {
   Camera,
@@ -25,6 +25,8 @@ interface CameraCaptureProps {
   photos: CapturedPhotoItem[];
   onChange: (photos: CapturedPhotoItem[]) => void;
   maxPhotos?: number;
+  showTagSelector?: boolean;
+  emptyHint?: string;
 }
 
 const PHOTO_TAGS: PhotoTag[] = ['BEFORE', 'AFTER', 'EVIDENCE'];
@@ -84,9 +86,16 @@ async function compressImageWithFallback(file: File): Promise<Blob> {
   return blob;
 }
 
-export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCaptureProps) {
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+export function CameraCapture({
+  photos,
+  onChange,
+  maxPhotos = 3,
+  showTagSelector = true,
+  emptyHint,
+}: CameraCaptureProps) {
+  const instanceId = useId();
+  const cameraInputId = `${instanceId}-camera`;
+  const galleryInputId = `${instanceId}-gallery`;
   const urlCacheRef = useRef<Map<string, string>>(new Map());
   const undoTimerRef = useRef<number | null>(null);
 
@@ -158,7 +167,7 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
 
     const remainingSlots = maxPhotos - photos.length;
     if (remainingSlots <= 0) {
-      setError(`Solo se permiten hasta ${maxPhotos} fotografías por bitácora.`);
+      setError(`Solo se permiten hasta ${maxPhotos} fotografías.`);
       return;
     }
 
@@ -290,9 +299,9 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Camera className="h-4 w-4 text-accent" />
-          <label className="text-sm font-medium text-ink">
+          <span className="text-sm font-medium text-ink">
             Evidencia fotográfica
-          </label>
+          </span>
           <span className="measured rounded border border-rule bg-paper-3 px-2 py-0.5 text-xs font-medium text-ink-2">
             {photos.length}/{maxPhotos}
           </span>
@@ -305,82 +314,90 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
 
       {canAddMore && (
         <div className="space-y-3 rounded-card border border-rule bg-paper-3 p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-muted">
-              Etiqueta para captura:
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PHOTO_TAGS.map((tag) => {
-                const active = selectedTag === tag;
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setSelectedTag(tag)}
-                    aria-pressed={active}
-                    className={`min-h-[44px] whitespace-nowrap rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] sm:py-1 ${
-                      active
-                        ? 'border-accent bg-accent text-accent-ink'
-                        : 'border-rule-2 bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
-                    }`}
-                  >
-                    {PHOTO_TAG_LABELS[tag]}
-                  </button>
-                );
-              })}
+          {showTagSelector && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted">
+                Etiqueta para captura:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PHOTO_TAGS.map((tag) => {
+                  const active = selectedTag === tag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setSelectedTag(tag)}
+                      aria-pressed={active}
+                      className={`min-h-[44px] whitespace-nowrap rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] sm:py-1 ${
+                        active
+                          ? 'border-accent bg-accent text-accent-ink'
+                          : 'border-rule-2 bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
+                      }`}
+                    >
+                      {PHOTO_TAG_LABELS[tag]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => void handleFilesSelected(e, 'camera')}
-            className="hidden"
-          />
-
-          <input
-            ref={galleryInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(e) => void handleFilesSelected(e, 'gallery')}
-            className="hidden"
-          />
+          )}
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              disabled={compressing}
-              onClick={() => cameraInputRef.current?.click()}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-dashed border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-accent hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {compressing ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  <span>Comprimiendo…</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="h-4 w-4 text-accent" />
-                  <span>Tomar foto</span>
-                </>
-              )}
-            </button>
+            <div className="relative">
+              <input
+                id={cameraInputId}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={compressing}
+                onChange={(e) => void handleFilesSelected(e, 'camera')}
+                className="peer sr-only"
+              />
+              <label
+                htmlFor={cameraInputId}
+                aria-disabled={compressing}
+                className={`flex min-h-[48px] w-full cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-dashed border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-accent hover:bg-accent-soft hover:text-accent peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus ${
+                  compressing ? 'pointer-events-none cursor-not-allowed opacity-60' : ''
+                }`}
+              >
+                {compressing ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                    <span>Comprimiendo…</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="h-4 w-4 text-accent" />
+                    <span>Tomar foto</span>
+                  </>
+                )}
+              </label>
+            </div>
 
-            <button
-              type="button"
-              disabled={compressing}
-              onClick={() => galleryInputRef.current?.click()}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-cool hover:bg-cool-soft hover:text-cool disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <ImageIcon className="h-4 w-4 text-cool" />
-              <span>
-                Desde galería{' '}
-                {remainingSlots > 1 ? `(hasta ${remainingSlots})` : ''}
-              </span>
-            </button>
+            <div className="relative">
+              <input
+                id={galleryInputId}
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={compressing}
+                onChange={(e) => void handleFilesSelected(e, 'gallery')}
+                className="peer sr-only"
+              />
+              <label
+                htmlFor={galleryInputId}
+                aria-disabled={compressing}
+                className={`flex min-h-[48px] w-full cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-cool hover:bg-cool-soft hover:text-cool peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus ${
+                  compressing ? 'pointer-events-none cursor-not-allowed opacity-60' : ''
+                }`}
+              >
+                <ImageIcon className="h-4 w-4 text-cool" />
+                <span>
+                  Desde galería{' '}
+                  {remainingSlots > 1 ? `(hasta ${remainingSlots})` : ''}
+                </span>
+              </label>
+            </div>
           </div>
         </div>
       )}
@@ -401,13 +418,12 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
         >
           <span>{error}</span>
           {canAddMore && !compressing && (
-            <button
-              type="button"
-              onClick={() => galleryInputRef.current?.click()}
-              className="min-h-[44px] rounded-pill border border-bad/40 bg-paper-2 px-3 py-2 text-xs font-medium text-bad hover:bg-paper-3 sm:min-h-[32px] sm:py-1"
+            <label
+              htmlFor={galleryInputId}
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-pill border border-bad/40 bg-paper-2 px-3 py-2 text-xs font-medium text-bad hover:bg-paper-3 sm:min-h-[32px] sm:py-1"
             >
               Abrir galería
-            </button>
+            </label>
           )}
         </div>
       )}
@@ -419,7 +435,9 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
           className="relative z-toast flex items-center justify-between gap-3 rounded-pill border border-rule-2 bg-paper-3 px-3.5 py-2.5 text-xs text-ink"
         >
           <span className="font-medium">
-            Fotografía eliminada ({PHOTO_TAG_LABELS[pendingUndo.photo.tag]}).
+            {showTagSelector
+              ? `Fotografía eliminada (${PHOTO_TAG_LABELS[pendingUndo.photo.tag]}).`
+              : 'Fotografía eliminada.'}
           </span>
           <button
             type="button"
@@ -460,11 +478,13 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
                   </button>
 
                   <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1.5">
-                    <span
-                      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${TAG_PILL_STYLES[photo.tag]}`}
-                    >
-                      {PHOTO_TAG_LABELS[photo.tag]}
-                    </span>
+                    {showTagSelector && (
+                      <span
+                        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${TAG_PILL_STYLES[photo.tag]}`}
+                      >
+                        {PHOTO_TAG_LABELS[photo.tag]}
+                      </span>
+                    )}
                     <span className="measured rounded border border-rule bg-paper-2 px-1.5 py-0.5 text-[11px] font-medium text-ink">
                       {photo.sizeKB} KB
                     </span>
@@ -482,18 +502,20 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
                 </div>
 
                 <div className="space-y-2 p-2.5">
-                  <select
-                    value={photo.tag}
-                    onChange={(e) => handleTagChange(photo.id, e.target.value as PhotoTag)}
-                    aria-label="Etiqueta de fotografía"
-                    className="field-input sm:min-h-0 sm:py-1.5 sm:text-xs"
-                  >
-                    {PHOTO_TAGS.map((tag) => (
-                      <option key={tag} value={tag}>
-                        {PHOTO_TAG_LABELS[tag]}
-                      </option>
-                    ))}
-                  </select>
+                  {showTagSelector && (
+                    <select
+                      value={photo.tag}
+                      onChange={(e) => handleTagChange(photo.id, e.target.value as PhotoTag)}
+                      aria-label="Etiqueta de fotografía"
+                      className="field-input sm:min-h-0 sm:py-1.5 sm:text-xs"
+                    >
+                      {PHOTO_TAGS.map((tag) => (
+                        <option key={tag} value={tag}>
+                          {PHOTO_TAG_LABELS[tag]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   <input
                     type="text"
@@ -512,7 +534,8 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
         <div className="flex items-center gap-2.5 rounded-pill border border-rule bg-paper-3 px-3.5 py-3 text-xs text-muted">
           <ImagePlus className="h-4 w-4 shrink-0 text-muted" />
           <span>
-            Agrega de 1 a {maxPhotos} fotos (Antes, Después o Evidencia) para respaldar el servicio.
+            {emptyHint ??
+              `Agrega de 1 a ${maxPhotos} fotos (Antes, Después o Evidencia) para respaldar el servicio.`}
           </span>
         </div>
       )}
@@ -532,11 +555,13 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
           >
             <div className="flex items-center justify-between gap-2 border-b border-rule px-4 py-3">
               <div className="flex items-center gap-2">
-                <span
-                  className={`rounded border px-2 py-0.5 text-xs font-medium ${TAG_PILL_STYLES[lightboxPhoto.tag]}`}
-                >
-                  {PHOTO_TAG_LABELS[lightboxPhoto.tag]}
-                </span>
+                {showTagSelector && (
+                  <span
+                    className={`rounded border px-2 py-0.5 text-xs font-medium ${TAG_PILL_STYLES[lightboxPhoto.tag]}`}
+                  >
+                    {PHOTO_TAG_LABELS[lightboxPhoto.tag]}
+                  </span>
+                )}
                 <span className="measured text-xs text-muted">
                   {lightboxPhoto.sizeKB} KB
                 </span>

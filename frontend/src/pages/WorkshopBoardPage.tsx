@@ -36,7 +36,7 @@ export function WorkshopBoardPage() {
     !showInitialSkeleton && !showNetworkError && wb.orders.length === 0;
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">

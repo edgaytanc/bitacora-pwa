@@ -97,6 +97,8 @@ def render_workshop_order_pdf(
         "generated_at": timezone.localtime(timezone.now()),
         "items": items_list,
         "total_display": _format_money(display_total),
+        "technical_diagnosis": (order.technical_diagnosis or "").strip(),
+        "resolution_notes": (order.resolution_notes or "").strip(),
         "intake_signature_uri": intake_signature_uri,
         "delivery_signature_uri": delivery_signature_uri,
         "client_signature_uri": client_signature_uri,
