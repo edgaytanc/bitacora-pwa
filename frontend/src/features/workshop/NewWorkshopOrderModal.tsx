@@ -95,11 +95,15 @@ export function NewWorkshopOrderModal({
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingStage, setSavingStage] = useState<'order' | 'photos'>('order');
+  const [photoProgress, setPhotoProgress] = useState<{ current: number; total: number } | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<OrderFieldErrors>({});
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
   const modalCardRef = useRef<HTMLDivElement | null>(null);
+  const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
   const clientSelectRef = useRef<HTMLSelectElement | null>(null);
   const deviceModelRef = useRef<HTMLInputElement | null>(null);
   const reportedFaultRef = useRef<HTMLTextAreaElement | null>(null);
@@ -194,10 +198,19 @@ export function NewWorkshopOrderModal({
     setClientModalOpen(false);
     setSaving(false);
     setSavingStage('order');
+    setPhotoProgress(null);
     setError(null);
     setFieldErrors({});
     setDiscardConfirmOpen(false);
   }, [defaultTechnicianId]);
+
+  useEffect(() => {
+    if (!discardConfirmOpen) return;
+    const rafId = window.requestAnimationFrame(() => {
+      keepEditingBtnRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [discardConfirmOpen]);
 
   // Inicializar/limpiar al abrir o cerrar
   useEffect(() => {
@@ -314,8 +327,9 @@ export function NewWorkshopOrderModal({
     setClientId(savedClient.id);
     setClientSearch('');
     clearFieldError('client');
-    if (!signedByName.trim() && savedClient.contactName.trim()) {
-      setSignedByName(savedClient.contactName.trim());
+    const suggestedSigner = savedClient.contactName.trim() || savedClient.name.trim();
+    if (!signedByName.trim() && suggestedSigner) {
+      setSignedByName(suggestedSigner);
     }
   };
 
@@ -344,13 +358,13 @@ export function NewWorkshopOrderModal({
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      if (errors.client) {
-        clientSelectRef.current?.focus();
-      } else if (errors.deviceModel) {
-        deviceModelRef.current?.focus();
-      } else if (errors.reportedFault) {
-        reportedFaultRef.current?.focus();
-      }
+      const firstInvalidEl = errors.client
+        ? clientSelectRef.current
+        : errors.deviceModel
+          ? deviceModelRef.current
+          : reportedFaultRef.current;
+      firstInvalidEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      firstInvalidEl?.focus();
       return;
     }
 
@@ -362,6 +376,7 @@ export function NewWorkshopOrderModal({
     submittingRef.current = true;
     setSaving(true);
     setSavingStage('order');
+    setPhotoProgress(null);
 
     try {
       const flushedSignature =
@@ -373,6 +388,18 @@ export function NewWorkshopOrderModal({
       }
 
       if (controller.signal.aborted) return;
+
+      // Preservar el nombre de quien firma en recepción si difiere del contacto principal (C-03)
+      const trimmedNotes = generalNotes.trim();
+      const trimmedSigner = signedByName.trim();
+      const defaultClientSigner =
+        selectedClient?.contactName.trim() || selectedClient?.name.trim() || '';
+      const resolvedNotes =
+        intakeSignatureDataUrl &&
+        trimmedSigner &&
+        trimmedSigner.toLowerCase() !== defaultClientSigner.toLowerCase()
+          ? [trimmedNotes, `Firma de recepción: ${trimmedSigner}`].filter(Boolean).join('\n')
+          : trimmedNotes;
 
       const createdOrder = await createWorkshopOrder(
         {
@@ -388,7 +415,7 @@ export function NewWorkshopOrderModal({
           backup_notes: requiresBackup ? backupNotes.trim() : '',
           reported_fault: reportedFault.trim(),
           physical_condition: physicalCondition.trim(),
-          general_notes: generalNotes.trim(),
+          general_notes: resolvedNotes,
           intake_signature: intakeSignatureDataUrl,
         },
         controller.signal
@@ -399,8 +426,10 @@ export function NewWorkshopOrderModal({
       let failedPhotos = 0;
       if (intakePhotos.length > 0) {
         setSavingStage('photos');
-        for (const photo of intakePhotos) {
+        for (let idx = 0; idx < intakePhotos.length; idx += 1) {
+          const photo = intakePhotos[idx];
           if (controller.signal.aborted) break;
+          setPhotoProgress({ current: idx + 1, total: intakePhotos.length });
           try {
             await uploadWorkshopOrderPhoto(
               createdOrder.id,
@@ -431,6 +460,7 @@ export function NewWorkshopOrderModal({
       }
       submittingRef.current = false;
       setSaving(false);
+      setPhotoProgress(null);
     }
   };
 
@@ -492,6 +522,7 @@ export function NewWorkshopOrderModal({
                 </div>
                 <div className="flex items-center justify-end gap-2">
                   <button
+                    ref={keepEditingBtnRef}
                     type="button"
                     onClick={() => setDiscardConfirmOpen(false)}
                     className="btn-secondary min-h-[44px] px-3 py-1 text-xs sm:min-h-[36px]"
@@ -519,27 +550,6 @@ export function NewWorkshopOrderModal({
               noValidate
               className="flex-1 space-y-6 overflow-y-auto p-5"
             >
-              {!isOnline && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-pill border border-accent/40 bg-accent-soft px-3.5 py-2.5 text-xs font-medium text-ink"
-                >
-                  <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                  <span>
-                    Sin conexión a internet. Recupera señal para crear una orden de taller.
-                  </span>
-                </div>
-              )}
-
-              {error && (
-                <div
-                  role="alert"
-                  className="rounded-pill border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-xs font-medium text-bad"
-                >
-                  {error}
-                </div>
-              )}
-
               {/* Sección 1: Cliente y Técnico */}
               <section className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -575,7 +585,7 @@ export function NewWorkshopOrderModal({
                         onChange={(e) => setClientSearch(e.target.value)}
                         placeholder="Filtrar clientes por nombre o teléfono…"
                         aria-label="Filtrar catálogo de clientes"
-                        className="field-input py-1.5 text-xs"
+                        className="field-input sm:py-1.5 sm:text-xs"
                       />
                     )}
                     <select
@@ -587,8 +597,10 @@ export function NewWorkshopOrderModal({
                         setClientId(nextId);
                         clearFieldError('client');
                         const found = clients.find((c) => c.id === nextId);
-                        if (found && !signedByName.trim() && found.contactName.trim()) {
-                          setSignedByName(found.contactName.trim());
+                        const suggestedSigner =
+                          found?.contactName.trim() || found?.name.trim() || '';
+                        if (suggestedSigner && !signedByName.trim()) {
+                          setSignedByName(suggestedSigner);
                         }
                       }}
                       aria-invalid={Boolean(fieldErrors.client)}
@@ -607,6 +619,13 @@ export function NewWorkshopOrderModal({
                         </option>
                       ))}
                     </select>
+                    {clients.length === 0 && (
+                      <p className="text-xs text-muted">
+                        {isAdmin
+                          ? 'Aún no hay clientes activos. Pulsa «Nuevo cliente» para crearlo sin cerrar este formulario.'
+                          : 'Aún no hay clientes activos disponibles. Solicita a un administrador registrar el cliente.'}
+                      </p>
+                    )}
                     {fieldErrors.client && (
                       <p id="workshop-client-error" role="alert" className="text-xs text-bad">
                         {fieldErrors.client}
@@ -893,7 +912,7 @@ export function NewWorkshopOrderModal({
                   maxPhotos={4}
                 />
                 <p className="mt-2 text-xs text-muted">
-                  Las fotografías adjuntas se guardarán como evidencia de recepción (<span className="measured">INTAKE</span>) y la primera será la portada en el tablero Kanban.
+                  Las fotografías adjuntas se guardarán como evidencia de ingreso y la primera será la portada en el tablero de taller.
                 </p>
               </section>
 
@@ -905,10 +924,37 @@ export function NewWorkshopOrderModal({
                   onSignedByNameChange={setSignedByName}
                   signatureBlob={signatureBlob}
                   onSignatureChange={setSignatureBlob}
-                  helperText="Opcional: firma de conformidad del cliente al entregar el equipo en taller."
+                  helperText="Opcional: firma de conformidad al entregar el equipo. Si firma una persona distinta al contacto del cliente, su nombre se guardará en las observaciones."
                 />
               </section>
             </form>
+
+            {/* Zona fija de alertas (siempre visible sin hacer scroll, C-02) */}
+            {(!isOnline || error) && (
+              <div className="shrink-0 space-y-2 border-t border-rule bg-paper-2 px-5 py-3">
+                {!isOnline && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-pill border border-accent bg-accent-soft px-3.5 py-2 text-xs font-medium text-ink"
+                  >
+                    <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                    <span>
+                      Sin conexión a internet. Recupera señal para crear una orden de taller.
+                    </span>
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-pill border border-bad/45 bg-bad-soft px-3.5 py-2 text-xs font-medium text-bad"
+                  >
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Pie fijo siempre accesible */}
             <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-rule px-5 py-4 safe-bottom">
@@ -930,9 +976,11 @@ export function NewWorkshopOrderModal({
                   <>
                     <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                     <span>
-                      {savingStage === 'photos'
-                        ? 'Subiendo fotografías…'
-                        : 'Creando orden…'}
+                      {savingStage === 'photos' && photoProgress
+                        ? `Subiendo foto ${photoProgress.current} de ${photoProgress.total}…`
+                        : savingStage === 'photos'
+                          ? 'Subiendo fotografías…'
+                          : 'Creando orden…'}
                     </span>
                   </>
                 ) : (

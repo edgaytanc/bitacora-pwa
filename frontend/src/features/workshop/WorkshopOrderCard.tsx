@@ -9,6 +9,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   Loader2,
+  Lock,
   Plug,
   User,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ interface WorkshopOrderCardProps {
   canModify: boolean;
   isOnline: boolean;
   isUpdating: boolean;
+  isRecentlyUpdated?: boolean;
   isDragging: boolean;
   onDragStart: (event: DragEvent<HTMLElement>, orderId: string) => void;
   onDragEnd: () => void;
@@ -40,6 +42,7 @@ export function WorkshopOrderCard({
   canModify,
   isOnline,
   isUpdating,
+  isRecentlyUpdated = false,
   isDragging,
   onDragStart,
   onDragEnd,
@@ -60,16 +63,18 @@ export function WorkshopOrderCard({
       }}
       onDragEnd={onDragEnd}
       aria-busy={isUpdating}
-      className={`group rounded-card border bg-paper-2 p-3 text-ink transition-colors duration-micro ${
+      className={`rounded-card border p-3 text-ink transition-colors duration-short ${
         isDragging
-          ? 'border-dashed border-accent opacity-50'
-          : order.is_urgent
-            ? 'border-bad/45 hover:border-bad/75'
-            : 'border-rule hover:border-rule-2'
+          ? 'border-dashed border-accent bg-paper-2 opacity-50'
+          : isRecentlyUpdated
+            ? 'border-ok bg-ok-soft/30'
+            : order.is_urgent
+              ? 'border-bad/45 bg-paper-2 hover:border-bad/75'
+              : 'border-rule bg-paper-2 hover:border-rule-2'
       } ${canInteract ? 'cursor-grab active:cursor-grabbing' : ''}`}
     >
-      {/* Fila superior: Código #A1001 + Urgencia + Drag handle */}
-      <div className="flex items-start justify-between gap-2">
+      {/* Fila superior: Código #A1001 + Urgencia + Indicador drag/estado */}
+      <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Link
             to={`/workshop/${order.id}`}
@@ -96,36 +101,49 @@ export function WorkshopOrderCard({
           ) : canInteract ? (
             <GripVertical
               aria-hidden="true"
-              className="h-4 w-4 text-muted/70 transition-colors duration-micro group-hover:text-ink-2"
+              className="h-4 w-4 text-muted/75"
             />
+          ) : !canModify && isOnline ? (
+            <span
+              title="Orden asignada a otro técnico (solo lectura)"
+              className="inline-flex items-center text-muted"
+            >
+              <Lock className="h-3.5 w-3.5" aria-label="Solo lectura" />
+            </span>
           ) : null}
         </div>
       </div>
 
-      {/* Miniatura de cover_photo (sin data-slot para conservar color real; sin hover zoom) */}
+      {/* Miniatura de portada compacta (sin hover zoom) */}
       {order.cover_photo && (
         <Link
           to={`/workshop/${order.id}`}
           draggable={false}
-          className="mt-2.5 block overflow-hidden rounded-pill border border-rule bg-paper-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="relative mt-2.5 block overflow-hidden rounded-pill border border-rule bg-paper-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <img
             src={order.cover_photo}
             alt={`Foto de ingreso ${formatOrderCode(order.order_number)}`}
             loading="lazy"
-            className="h-28 w-full object-cover"
+            className="h-24 w-full object-cover"
           />
+          {order.photos_count > 1 && (
+            <span className="measured pointer-events-none absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded border border-rule-2 bg-paper-2/95 px-1.5 py-0.5 text-[11px] font-medium text-ink">
+              <ImageIcon className="h-3 w-3 text-muted" />
+              {order.photos_count}
+            </span>
+          )}
         </Link>
       )}
 
-      {/* Cliente y Equipo */}
+      {/* Cliente, Equipo y S/N (hover acotado únicamente al enlace navegable) */}
       <div className="mt-2.5 space-y-1.5">
         <Link
           to={`/workshop/${order.id}`}
           draggable={false}
-          className="block min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="group/link block min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
-          <p className="flex items-center gap-1.5 truncate text-sm font-medium text-ink group-hover:text-accent">
+          <p className="flex items-center gap-1.5 truncate text-sm font-medium text-ink transition-colors duration-micro group-hover/link:text-accent">
             <Building2 className="h-3.5 w-3.5 shrink-0 text-muted" />
             <span className="truncate">{order.client_name}</span>
           </p>
@@ -144,20 +162,20 @@ export function WorkshopOrderCard({
         {hasAccessories && (
           <div className="flex flex-wrap items-center gap-1 pt-0.5">
             {order.has_charger && (
-              <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                <Plug className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                <Plug className="h-3 w-3 text-muted" />
                 Cargador
               </span>
             )}
             {order.has_bag && (
-              <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                <Briefcase className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                <Briefcase className="h-3 w-3 text-muted" />
                 Maletín
               </span>
             )}
             {order.requires_backup && (
-              <span className="inline-flex items-center gap-1 rounded border border-cool/35 bg-cool-soft px-1.5 py-0.5 text-[10px] font-medium text-cool">
-                <HardDrive className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-1 rounded border border-cool/35 bg-cool-soft px-1.5 py-0.5 text-[11px] font-medium text-cool">
+                <HardDrive className="h-3 w-3" />
                 Backup
               </span>
             )}
@@ -165,7 +183,7 @@ export function WorkshopOrderCard({
         )}
       </div>
 
-      {/* Selector rápido de estado */}
+      {/* Selector rápido de estado (alternativa táctil sin depender de Drag & Drop, 16px móvil anti-zoom) */}
       <div
         className="mt-2.5"
         onClick={(e) => e.stopPropagation()}
@@ -178,8 +196,13 @@ export function WorkshopOrderCard({
           id={`card-status-${order.id}`}
           value={order.status}
           disabled={!canInteract}
+          title={
+            !canModify && isOnline
+              ? 'Orden asignada a otro técnico (solo lectura)'
+              : 'Mover estado de la orden'
+          }
           onChange={(e) => onStatusChange(order.id, e.target.value as WorkshopStatus)}
-          className="field-input min-h-[36px] py-1 text-xs sm:min-h-[32px]"
+          className="field-input min-h-[44px] py-1.5 text-base sm:min-h-[34px] sm:py-1 sm:text-xs"
         >
           {WORKSHOP_KANBAN_COLUMNS.map((col) => (
             <option key={col.status} value={col.status}>
@@ -192,29 +215,30 @@ export function WorkshopOrderCard({
         </select>
       </div>
 
-      {/* Pie: Técnico asignado + Importe en Quetzales */}
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-rule pt-2">
-        <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs text-muted">
-          <User className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">
-            {order.assigned_technician_name || 'Sin asignar'}
+      {/* Pie compacto: Técnico + Importe y fecha */}
+      <div className="mt-2.5 space-y-1 border-t border-rule pt-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs text-ink-2">
+            <User className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <span className="truncate">
+              {order.assigned_technician_name || 'Sin asignar'}
+            </span>
           </span>
-        </span>
 
-        <span className="measured shrink-0 text-xs font-medium text-ink">
-          {formatQuetzales(order.total_amount)}
-        </span>
-      </div>
-
-      {/* Metadato sutil: fecha ingreso + contador fotos si no hay cover */}
-      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted">
-        <span className="measured truncate">{formatWorkshopDate(order.created_at)}</span>
-        {order.photos_count > 0 && (
-          <span className="measured inline-flex shrink-0 items-center gap-1">
-            <ImageIcon className="h-3 w-3" />
-            {order.photos_count}
+          <span className="measured shrink-0 text-xs font-medium text-ink">
+            {formatQuetzales(order.total_amount)}
           </span>
-        )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+          <span className="measured truncate">{formatWorkshopDate(order.created_at)}</span>
+          {!order.cover_photo && order.photos_count > 0 && (
+            <span className="measured inline-flex shrink-0 items-center gap-1">
+              <ImageIcon className="h-3 w-3" />
+              {order.photos_count}
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );

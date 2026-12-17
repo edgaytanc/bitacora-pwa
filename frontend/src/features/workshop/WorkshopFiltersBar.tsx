@@ -159,10 +159,10 @@ export function WorkshopFiltersBar({
             <button
               type="button"
               onClick={onClearStatusFilter}
-              className="inline-flex items-center gap-1 rounded-pill border border-accent/40 bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent transition-colors duration-micro hover:border-accent"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-accent/40 bg-accent-soft px-3 py-1 text-xs font-medium text-ink transition-colors duration-micro hover:border-accent sm:min-h-[28px] sm:px-2.5 sm:py-0.5"
             >
               <span>Estado: {WORKSHOP_STATUS_LABELS[statusFilter]}</span>
-              <X className="h-3 w-3" />
+              <X className="h-3.5 w-3.5 text-accent sm:h-3 sm:w-3" />
             </button>
           )}
         </div>
@@ -171,7 +171,7 @@ export function WorkshopFiltersBar({
           <button
             type="button"
             onClick={onClearFilters}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:min-h-0"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pill px-3 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:min-h-[30px] sm:px-2.5"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Limpiar filtros</span>

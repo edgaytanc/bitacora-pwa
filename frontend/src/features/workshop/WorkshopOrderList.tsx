@@ -7,6 +7,7 @@ import {
   Flame,
   HardDrive,
   Loader2,
+  Lock,
   Plug,
   User,
   Wrench,
@@ -31,6 +32,7 @@ interface WorkshopOrderListProps {
   isAdmin: boolean;
   isOnline: boolean;
   updatingOrderIds: Set<string>;
+  recentlyUpdatedOrderId: string | null;
   onChangeOrderStatus: (orderId: string, targetStatus: WorkshopStatus) => void;
 }
 
@@ -40,6 +42,7 @@ export function WorkshopOrderList({
   isAdmin,
   isOnline,
   updatingOrderIds,
+  recentlyUpdatedOrderId,
   onChangeOrderStatus,
 }: WorkshopOrderListProps) {
   return (
@@ -56,13 +59,16 @@ export function WorkshopOrderList({
         {orders.map((order) => {
           const canModify = canModifyWorkshopOrder(order, currentUserId, isAdmin);
           const isUpdating = updatingOrderIds.has(order.id);
+          const isRecentlyUpdated = recentlyUpdatedOrderId === order.id;
           const canInteract = canModify && isOnline && !isUpdating;
 
           return (
             <article
               key={order.id}
               aria-busy={isUpdating}
-              className="flex flex-col gap-3 p-3.5 transition-colors duration-micro hover:bg-paper-3/35 sm:p-4 lg:flex-row lg:items-center lg:justify-between"
+              className={`flex flex-col gap-3 p-3.5 transition-colors duration-short sm:p-4 lg:flex-row lg:items-center lg:justify-between ${
+                isRecentlyUpdated ? 'bg-ok-soft/30' : 'hover:bg-paper-3/35'
+              }`}
             >
               {/* Izquierda: Thumbnail + Info */}
               <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -130,20 +136,20 @@ export function WorkshopOrderList({
                   {(order.has_charger || order.has_bag || order.requires_backup) && (
                     <div className="flex flex-wrap items-center gap-1 pt-0.5">
                       {order.has_charger && (
-                        <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                          <Plug className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                          <Plug className="h-3 w-3 text-muted" />
                           Cargador
                         </span>
                       )}
                       {order.has_bag && (
-                        <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                          <Briefcase className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                          <Briefcase className="h-3 w-3 text-muted" />
                           Maletín
                         </span>
                       )}
                       {order.requires_backup && (
-                        <span className="inline-flex items-center gap-1 rounded border border-cool/35 bg-cool-soft px-1.5 py-0.5 text-[10px] font-medium text-cool">
-                          <HardDrive className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 rounded border border-cool/35 bg-cool-soft px-1.5 py-0.5 text-[11px] font-medium text-cool">
+                          <HardDrive className="h-3 w-3" />
                           Backup
                         </span>
                       )}
@@ -162,6 +168,11 @@ export function WorkshopOrderList({
                     id={`list-status-${order.id}`}
                     value={order.status}
                     disabled={!canInteract}
+                    title={
+                      !canModify && isOnline
+                        ? 'Orden asignada a otro técnico (solo lectura)'
+                        : 'Cambiar estado de la orden'
+                    }
                     onChange={(e) =>
                       onChangeOrderStatus(order.id, e.target.value as WorkshopStatus)
                     }
@@ -176,9 +187,13 @@ export function WorkshopOrderList({
                       <option value="CANCELLED">{WORKSHOP_STATUS_LABELS.CANCELLED}</option>
                     )}
                   </select>
-                  {isUpdating && (
+                  {isUpdating ? (
                     <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent motion-reduce:animate-none" />
-                  )}
+                  ) : !canModify && isOnline ? (
+                    <span title="Solo lectura" className="text-muted">
+                      <Lock className="h-3.5 w-3.5 shrink-0" aria-label="Solo lectura" />
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -189,7 +204,7 @@ export function WorkshopOrderList({
                   <Link
                     to={`/workshop/${order.id}`}
                     aria-label={`Ver detalle de orden ${formatOrderCode(order.order_number)}`}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-pill border border-rule-2 bg-paper-2 text-muted transition-colors duration-micro hover:border-accent hover:text-accent sm:h-8 sm:w-8"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-pill border border-rule-2 bg-paper-2 text-muted transition-colors duration-micro hover:border-accent hover:text-accent sm:h-8 sm:w-8"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </Link>

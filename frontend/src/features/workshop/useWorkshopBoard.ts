@@ -76,6 +76,8 @@ export function useWorkshopBoard() {
   const [viewMode, setViewMode] = useState<WorkshopViewMode>(getInitialViewMode);
 
   const [updatingOrderIds, setUpdatingOrderIds] = useState<Set<string>>(() => new Set());
+  const [recentlyUpdatedOrderId, setRecentlyUpdatedOrderId] = useState<string | null>(null);
+  const [pendingDeliveryOrder, setPendingDeliveryOrder] = useState<WorkshopOrder | null>(null);
   const [newOrderModalOpen, setNewOrderModalOpen] = useState(false);
 
   const ordersRef = useRef<WorkshopOrder[]>(orders);
@@ -83,6 +85,26 @@ export function useWorkshopBoard() {
 
   const updatingIdsRef = useRef<Set<string>>(new Set());
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashUpdatedOrder = useCallback((orderId: string) => {
+    setRecentlyUpdatedOrderId(orderId);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setRecentlyUpdatedOrderId((prev) => (prev === orderId ? null : prev));
+      highlightTimerRef.current = null;
+    }, 1800);
+  }, []);
 
   // Cargar clientes desde Dexie al instante y refrescar desde API cuando hay red
   const loadClients = useCallback(
@@ -343,7 +365,7 @@ export function useWorkshopBoard() {
   }, []);
 
   // Cambio de estado optimista (usado por Drag & Drop y dropdown rápido) con rollback en fallo
-  const handleChangeOrderStatus = useCallback(
+  const executeStatusChange = useCallback(
     async (orderId: string, targetStatus: WorkshopStatus) => {
       const targetOrder = ordersRef.current.find((o) => o.id === orderId);
       if (!targetOrder || targetOrder.status === targetStatus) return;
@@ -396,6 +418,7 @@ export function useWorkshopBoard() {
               : order
           )
         );
+        flashUpdatedOrder(orderId);
         setFeedback({
           type: 'ok',
           text: `Orden ${formatOrderCode(updated.order_number)} movida a «${WORKSHOP_STATUS_LABELS[updated.status]}».`,
@@ -414,8 +437,52 @@ export function useWorkshopBoard() {
         setUpdatingOrderIds(new Set(updatingIdsRef.current));
       }
     },
-    [isAdmin, isOnline, user?.id]
+    [flashUpdatedOrder, isAdmin, isOnline, user?.id]
   );
+
+  // Intercepta transición a DELIVERED desde el tablero para exigir confirmación o firma en detalle (C-01)
+  const handleChangeOrderStatus = useCallback(
+    async (orderId: string, targetStatus: WorkshopStatus) => {
+      const targetOrder = ordersRef.current.find((o) => o.id === orderId);
+      if (!targetOrder || targetOrder.status === targetStatus) return;
+
+      if (!isOnline) {
+        setFeedback({
+          type: 'err',
+          text: 'Sin conexión a internet. Conéctate para cambiar el estado de una orden de taller.',
+        });
+        return;
+      }
+
+      if (!canModifyWorkshopOrder(targetOrder, user?.id, isAdmin)) {
+        setFeedback({
+          type: 'err',
+          text: `No tienes permiso para mover la orden ${formatOrderCode(targetOrder.order_number)} porque está asignada a otro técnico.`,
+        });
+        return;
+      }
+
+      if (targetStatus === 'DELIVERED') {
+        setPendingDeliveryOrder(targetOrder);
+        return;
+      }
+
+      await executeStatusChange(orderId, targetStatus);
+    },
+    [executeStatusChange, isAdmin, isOnline, user?.id]
+  );
+
+  const confirmDeliveryWithoutSignature = useCallback(
+    async (orderId: string) => {
+      setPendingDeliveryOrder(null);
+      await executeStatusChange(orderId, 'DELIVERED');
+    },
+    [executeStatusChange]
+  );
+
+  const cancelDeliveryPrompt = useCallback(() => {
+    setPendingDeliveryOrder(null);
+  }, []);
 
   const handleClientCreated = useCallback((client: LocalClient) => {
     setClients((prev) => {
@@ -482,6 +549,10 @@ export function useWorkshopBoard() {
     clearFilters,
     handleToggleKpiStatus,
     updatingOrderIds,
+    recentlyUpdatedOrderId,
+    pendingDeliveryOrder,
+    confirmDeliveryWithoutSignature,
+    cancelDeliveryPrompt,
     handleChangeOrderStatus,
     handleRefresh,
     newOrderModalOpen,

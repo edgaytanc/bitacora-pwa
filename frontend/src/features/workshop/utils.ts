@@ -47,7 +47,7 @@ export function canModifyWorkshopOrder(
 export function getWorkshopStatusBadgeClasses(status: WorkshopStatus): string {
   switch (status) {
     case 'NEW':
-      return 'border-accent/35 bg-accent-soft text-accent';
+      return 'border-rule-2 bg-paper-3 text-ink';
     case 'IN_PROGRESS':
       return 'border-cool/35 bg-cool-soft text-cool';
     case 'PENDING_APPROVAL':
@@ -55,10 +55,15 @@ export function getWorkshopStatusBadgeClasses(status: WorkshopStatus): string {
     case 'READY_FOR_DELIVERY':
       return 'border-ok/35 bg-ok-soft text-ok';
     case 'DELIVERED':
-      return 'border-rule-2 bg-paper-3 text-ink-2';
+      return 'border-rule bg-paper-3 text-muted';
     case 'CANCELLED':
       return 'border-bad/35 bg-bad-soft text-bad';
   }
+}
+
+export function sanitizePhoneHref(phone: string | null | undefined): string | null {
+  const cleaned = (phone || '').replace(/[^\d+]/g, '');
+  return cleaned.length >= 4 ? `tel:${cleaned}` : null;
 }
 
 export function blobToDataUrl(blob: Blob): Promise<string> {

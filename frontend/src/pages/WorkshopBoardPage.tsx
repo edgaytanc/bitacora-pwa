@@ -1,6 +1,9 @@
+import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  CheckCircle2,
   CloudOff,
+  Info,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -9,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { NewWorkshopOrderModal } from '../features/workshop/NewWorkshopOrderModal';
+import { WorkshopDeliveryConfirmModal } from '../features/workshop/WorkshopDeliveryConfirmModal';
 import { WorkshopFiltersBar } from '../features/workshop/WorkshopFiltersBar';
 import { WorkshopKanbanBoard } from '../features/workshop/WorkshopKanbanBoard';
 import { WorkshopKpiStrip } from '../features/workshop/WorkshopKpiStrip';
@@ -17,6 +21,7 @@ import { WorkshopSkeleton } from '../features/workshop/WorkshopSkeleton';
 import { useWorkshopBoard } from '../features/workshop/useWorkshopBoard';
 
 export function WorkshopBoardPage() {
+  const navigate = useNavigate();
   const wb = useWorkshopBoard();
 
   const showInitialSkeleton = wb.isLoading;
@@ -106,15 +111,24 @@ export function WorkshopBoardPage() {
       {wb.feedback && (
         <div
           role={wb.feedback.type === 'err' ? 'alert' : 'status'}
-          className={`flex items-center justify-between gap-2 rounded-card border px-4 py-2.5 text-xs font-medium ${
+          className={`flex items-center justify-between gap-2.5 rounded-card border px-4 py-2.5 text-xs font-medium ${
             wb.feedback.type === 'ok'
-              ? 'border-ok bg-ok-soft text-ok'
+              ? 'border-ok/40 bg-ok-soft text-ok'
               : wb.feedback.type === 'info'
-                ? 'border-cool bg-cool-soft text-cool'
-                : 'border-bad bg-bad-soft text-bad'
+                ? 'border-cool/40 bg-cool-soft text-cool'
+                : 'border-bad/40 bg-bad-soft text-bad'
           }`}
         >
-          <span>{wb.feedback.text}</span>
+          <div className="flex items-center gap-2">
+            {wb.feedback.type === 'ok' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : wb.feedback.type === 'info' ? (
+              <Info className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{wb.feedback.text}</span>
+          </div>
           <button
             type="button"
             onClick={() => wb.setFeedback(null)}
@@ -237,9 +251,11 @@ export function WorkshopBoardPage() {
           isOnline={wb.isOnline}
           activeStatusFilter={wb.statusFilter}
           updatingOrderIds={wb.updatingOrderIds}
+          recentlyUpdatedOrderId={wb.recentlyUpdatedOrderId}
           onChangeOrderStatus={(orderId, status) =>
             void wb.handleChangeOrderStatus(orderId, status)
           }
+          onSwitchToList={() => wb.setViewMode('list')}
         />
       ) : (
         <WorkshopOrderList
@@ -248,6 +264,7 @@ export function WorkshopBoardPage() {
           isAdmin={wb.isAdmin}
           isOnline={wb.isOnline}
           updatingOrderIds={wb.updatingOrderIds}
+          recentlyUpdatedOrderId={wb.recentlyUpdatedOrderId}
           onChangeOrderStatus={(orderId, status) =>
             void wb.handleChangeOrderStatus(orderId, status)
           }
@@ -265,6 +282,25 @@ export function WorkshopBoardPage() {
         onClose={() => wb.setNewOrderModalOpen(false)}
         onClientCreated={wb.handleClientCreated}
         onCreated={wb.handleOrderCreated}
+      />
+
+      {/* Modal de confirmación al intentar marcar Entregado desde el tablero */}
+      <WorkshopDeliveryConfirmModal
+        order={wb.pendingDeliveryOrder}
+        isSubmitting={
+          Boolean(
+            wb.pendingDeliveryOrder &&
+              wb.updatingOrderIds.has(wb.pendingDeliveryOrder.id)
+          )
+        }
+        onCancel={wb.cancelDeliveryPrompt}
+        onGoToSignDelivery={(orderId) => {
+          wb.cancelDeliveryPrompt();
+          navigate(`/workshop/${orderId}?deliver=1`);
+        }}
+        onConfirmWithoutSignature={(orderId) =>
+          void wb.confirmDeliveryWithoutSignature(orderId)
+        }
       />
     </div>
   );

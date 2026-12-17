@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Barcode,
   Check,
@@ -29,7 +30,7 @@ interface WorkshopOrderSidebarProps {
   canModify: boolean;
   isOnline: boolean;
   changingStatus: boolean;
-  loadingPdf: boolean;
+  pdfLoadingMode: 'print' | 'download' | null;
   onRequestStatusChange: (nextStatus: WorkshopStatus, notes: string) => Promise<void>;
   onOpenDeliveryFlow: () => void;
   onPrintPdf: () => void;
@@ -41,7 +42,7 @@ export function WorkshopOrderSidebar({
   canModify,
   isOnline,
   changingStatus,
-  loadingPdf,
+  pdfLoadingMode,
   onRequestStatusChange,
   onOpenDeliveryFlow,
   onPrintPdf,
@@ -49,12 +50,14 @@ export function WorkshopOrderSidebar({
 }: WorkshopOrderSidebarProps) {
   const [selectedStatus, setSelectedStatus] = useState<WorkshopStatus>(order.status);
   const [statusNotes, setStatusNotes] = useState('');
-  const [copiedBarcode, setCopiedBarcode] = useState(false);
+  const [confirmCancelStatus, setConfirmCancelStatus] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setSelectedStatus(order.status);
     setStatusNotes('');
+    setConfirmCancelStatus(false);
   }, [order.id, order.status]);
 
   useEffect(() => {
@@ -68,17 +71,17 @@ export function WorkshopOrderSidebar({
   const handleCopyBarcode = async () => {
     try {
       await navigator.clipboard.writeText(order.barcode_value);
-      setCopiedBarcode(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedBarcode(false);
-        copyTimerRef.current = null;
-      }, 2000);
+      setCopyStatus('copied');
     } catch {
-      // Silencioso si clipboard no está disponible
+      setCopyStatus('error');
     }
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyStatus('idle');
+      copyTimerRef.current = null;
+    }, 2200);
   };
 
   const handleStatusSubmit = async () => {
@@ -87,11 +90,17 @@ export function WorkshopOrderSidebar({
       onOpenDeliveryFlow();
       return;
     }
+    if (selectedStatus === 'CANCELLED' && !confirmCancelStatus) {
+      setConfirmCancelStatus(true);
+      return;
+    }
+    setConfirmCancelStatus(false);
     await onRequestStatusChange(selectedStatus, statusNotes.trim());
     setStatusNotes('');
   };
 
   const hasStatusChanged = selectedStatus !== order.status;
+  const isPdfBusy = pdfLoadingMode !== null;
 
   return (
     <aside className="space-y-4 lg:col-span-4">
@@ -101,42 +110,43 @@ export function WorkshopOrderSidebar({
           <button
             type="button"
             onClick={onPrintPdf}
-            disabled={loadingPdf || !isOnline}
+            disabled={isPdfBusy || !isOnline}
             className="btn-primary min-h-[44px] w-full justify-center text-sm"
           >
-            {loadingPdf ? (
+            {pdfLoadingMode === 'print' ? (
               <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
             ) : (
               <Printer className="h-4 w-4" />
             )}
-            <span>{loadingPdf ? 'Generando boleta…' : 'Imprimir Boleta (PDF)'}</span>
+            <span>
+              {pdfLoadingMode === 'print' ? 'Generando boleta…' : 'Imprimir Boleta (PDF)'}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={onDownloadPdf}
-            disabled={loadingPdf || !isOnline}
-            className="btn-secondary min-h-[40px] w-full justify-center text-xs sm:min-h-[36px]"
+            disabled={isPdfBusy || !isOnline}
+            className="btn-secondary min-h-[44px] w-full justify-center text-xs sm:min-h-[36px]"
           >
-            <Download className="h-3.5 w-3.5" />
-            <span>Descargar archivo PDF</span>
+            {pdfLoadingMode === 'download' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {pdfLoadingMode === 'download' ? 'Descargando PDF…' : 'Descargar archivo PDF'}
+            </span>
           </button>
         </div>
 
         <div className="space-y-2.5 border-t border-rule pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="sidebar-order-status"
-              className="text-xs font-medium text-muted"
-            >
-              Estado actual de la orden
-            </label>
-            <span
-              className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-medium ${getWorkshopStatusBadgeClasses(order.status)}`}
-            >
-              {WORKSHOP_STATUS_LABELS[order.status]}
-            </span>
-          </div>
+          <label
+            htmlFor="sidebar-order-status"
+            className="block text-xs font-medium text-muted"
+          >
+            Estado de la orden
+          </label>
 
           {canModify ? (
             <div className="space-y-2.5">
@@ -144,7 +154,10 @@ export function WorkshopOrderSidebar({
                 id="sidebar-order-status"
                 value={selectedStatus}
                 disabled={changingStatus || !isOnline}
-                onChange={(e) => setSelectedStatus(e.target.value as WorkshopStatus)}
+                onChange={(e) => {
+                  setSelectedStatus(e.target.value as WorkshopStatus);
+                  setConfirmCancelStatus(false);
+                }}
                 className="field-input"
               >
                 {WORKSHOP_ALL_STATUSES.map((st) => (
@@ -159,18 +172,63 @@ export function WorkshopOrderSidebar({
                   type="text"
                   value={statusNotes}
                   onChange={(e) => setStatusNotes(e.target.value)}
-                  placeholder="Nota opcional del cambio de estado…"
+                  placeholder={
+                    selectedStatus === 'CANCELLED'
+                      ? 'Motivo de cancelación (recomendado)…'
+                      : 'Nota opcional del cambio de estado…'
+                  }
                   maxLength={240}
-                  className="field-input text-xs"
+                  className="field-input sm:text-xs"
                 />
               )}
 
-              {hasStatusChanged && (
+              {/* Confirmación destructiva explícita para CANCELLED (C-05) */}
+              {hasStatusChanged && selectedStatus === 'CANCELLED' && confirmCancelStatus ? (
+                <div
+                  role="alert"
+                  className="space-y-2.5 rounded-card border border-bad/45 bg-bad-soft p-3 text-xs"
+                >
+                  <div className="flex items-start gap-2 font-medium text-bad">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      ¿Confirmas cancelar esta orden? Quedará oculta del flujo activo del tablero Kanban.
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={changingStatus}
+                      onClick={() => {
+                        setConfirmCancelStatus(false);
+                        setSelectedStatus(order.status);
+                      }}
+                      className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+                    >
+                      Mantener
+                    </button>
+                    <button
+                      type="button"
+                      disabled={changingStatus || !isOnline}
+                      onClick={() => void handleStatusSubmit()}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-pill border border-bad bg-bad px-3 py-1 text-xs font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50 sm:min-h-[32px]"
+                    >
+                      {changingStatus && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                      )}
+                      <span>Confirmar cancelación</span>
+                    </button>
+                  </div>
+                </div>
+              ) : hasStatusChanged ? (
                 <button
                   type="button"
                   onClick={() => void handleStatusSubmit()}
                   disabled={changingStatus || !isOnline}
-                  className="btn-secondary min-h-[40px] w-full justify-center border-accent/50 text-xs font-medium text-accent hover:bg-accent-soft sm:min-h-[36px]"
+                  className={
+                    selectedStatus === 'CANCELLED'
+                      ? 'btn-danger min-h-[44px] w-full justify-center text-xs sm:min-h-[36px]'
+                      : 'btn-secondary min-h-[44px] w-full justify-center border-accent/50 text-xs font-medium text-accent hover:bg-accent-soft sm:min-h-[36px]'
+                  }
                 >
                   {changingStatus ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
@@ -180,10 +238,12 @@ export function WorkshopOrderSidebar({
                   <span>
                     {selectedStatus === 'DELIVERED'
                       ? 'Continuar a firma de entrega'
-                      : `Cambiar a «${WORKSHOP_STATUS_LABELS[selectedStatus]}»`}
+                      : selectedStatus === 'CANCELLED'
+                        ? 'Cancelar orden…'
+                        : `Cambiar a «${WORKSHOP_STATUS_LABELS[selectedStatus]}»`}
                   </span>
                 </button>
-              )}
+              ) : null}
             </div>
           ) : (
             <p className="rounded-pill border border-rule bg-paper-3 px-3 py-2 text-xs text-muted">
@@ -252,16 +312,23 @@ export function WorkshopOrderSidebar({
               <button
                 type="button"
                 onClick={() => void handleCopyBarcode()}
-                className={`inline-flex min-h-[28px] items-center gap-1 rounded-pill border px-2 py-0.5 text-[11px] font-medium transition-colors duration-micro ${
-                  copiedBarcode
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-pill border px-2.5 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[11px] ${
+                  copyStatus === 'copied'
                     ? 'border-ok/40 bg-ok-soft text-ok'
-                    : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
+                    : copyStatus === 'error'
+                      ? 'border-bad/40 bg-bad-soft text-bad'
+                      : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
                 }`}
               >
-                {copiedBarcode ? (
+                {copyStatus === 'copied' ? (
                   <>
                     <Check className="h-3 w-3" />
                     <span>Copiado</span>
+                  </>
+                ) : copyStatus === 'error' ? (
+                  <>
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>No disponible</span>
                   </>
                 ) : (
                   <>

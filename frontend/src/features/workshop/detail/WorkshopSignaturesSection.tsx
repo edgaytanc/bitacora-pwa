@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
+  AlertTriangle,
+  Briefcase,
   CheckCircle2,
   Loader2,
   PenTool,
+  Plug,
   X,
 } from 'lucide-react';
 import {
@@ -10,7 +13,7 @@ import {
   type SignaturePadHandle,
 } from '../../../components/SignaturePad';
 import type { WorkshopOrderDetail } from '../../../types/workshop';
-import { blobToDataUrl, formatWorkshopDate } from '../utils';
+import { blobToDataUrl, formatQuetzales, formatWorkshopDate } from '../utils';
 
 interface WorkshopSignaturesSectionProps {
   order: WorkshopOrderDetail;
@@ -94,7 +97,14 @@ export function WorkshopSignaturesSection({
     }
     if (hasErr || !resolvedBlob) return;
 
-    const dataUrl = await blobToDataUrl(resolvedBlob);
+    let dataUrl: string;
+    try {
+      dataUrl = await blobToDataUrl(resolvedBlob);
+    } catch {
+      setSignatureError('No se pudo procesar la imagen de la firma. Intenta trazarla nuevamente.');
+      return;
+    }
+
     const ok = await onConfirmDelivery({
       delivered_to_name: trimmedName,
       delivery_signature: dataUrl,
@@ -124,7 +134,7 @@ export function WorkshopSignaturesSection({
             onClick={onCancelDeliveryPanel}
             disabled={isSubmittingDelivery}
             aria-label="Cerrar panel de firma de entrega"
-            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-pill text-muted hover:bg-paper-3 hover:text-ink"
+            className="flex h-11 w-11 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
           >
             <X className="h-4 w-4" />
           </button>
@@ -204,15 +214,44 @@ export function WorkshopSignaturesSection({
       {!isDelivered && canModify && (
         showDeliveryPanel ? (
           <div className="space-y-4 rounded-card border border-ok/45 bg-paper-2 p-4 sm:p-5">
-            <div className="space-y-0.5 border-b border-rule pb-3">
-              <p className="text-sm font-medium text-ink">
-                Registrar entrega del equipo y firma de conformidad
-              </p>
-              <p className="text-xs text-muted">
-                Al confirmar, la orden pasará automáticamente a estado{' '}
-                <strong className="text-ink">Entregado</strong> y la firma aparecerá en la
-                boleta PDF imprimible.
-              </p>
+            <div className="space-y-2 border-b border-rule pb-3">
+              <div>
+                <p className="text-sm font-medium text-ink">
+                  Registrar entrega del equipo y firma de conformidad
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  Verifica con el cliente el importe y accesorios a devolver antes de recabar su firma.
+                </p>
+              </div>
+
+              {/* Resumen de verificación previa a entrega (M-07) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-pill border border-rule bg-paper-3 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">Total:</span>
+                  <span className="measured font-semibold text-ink">
+                    {formatQuetzales(order.total_amount)}
+                  </span>
+                  {order.has_charger && (
+                    <span className="inline-flex items-center gap-1 rounded border border-rule-2 bg-paper-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                      <Plug className="h-3 w-3 text-accent" />
+                      Cargador
+                    </span>
+                  )}
+                  {order.has_bag && (
+                    <span className="inline-flex items-center gap-1 rounded border border-rule-2 bg-paper-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
+                      <Briefcase className="h-3 w-3 text-accent" />
+                      Maletín
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2 rounded-pill border border-accent/40 bg-accent-soft px-3 py-2 text-xs text-ink">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                <span>
+                  Al confirmar, la orden pasará a <strong>Listo / Entregado</strong>, se bloqueará la edición de ficha, fotos y repuestos, y la firma aparecerá en la boleta PDF.
+                </span>
+              </div>
             </div>
 
             <SignaturePad

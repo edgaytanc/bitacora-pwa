@@ -29,8 +29,8 @@ export function WorkshopKpiStrip({
       label: 'Nuevas',
       value: counts.newCount,
       sublabel: counts.urgentCount > 0 ? `${counts.urgentCount} urgente${counts.urgentCount === 1 ? '' : 's'} en taller` : 'Recién ingresadas',
-      valueClass: counts.newCount > 0 ? 'text-accent' : 'text-ink',
-      activeDotClass: 'bg-accent',
+      valueClass: 'text-ink',
+      activeDotClass: 'bg-ink-2',
     },
     {
       status: 'IN_PROGRESS',

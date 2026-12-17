@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   Check,
   Loader2,
@@ -54,13 +54,46 @@ export function WorkshopItemsTable({
   const [adding, setAdding] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Edición inline de ítem existente
+  // Edición inline y confirmación de borrado (C-04)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDesc, setEditDesc] = useState('');
   const [editQty, setEditQty] = useState('1');
   const [editPrice, setEditPrice] = useState('0');
   const [savingEditId, setSavingEditId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [justSavedId, setJustSavedId] = useState<string | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmDeleteId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteId]);
+
+  const flashSavedRow = (itemId: string) => {
+    setJustSavedId(itemId);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      setJustSavedId((prev) => (prev === itemId ? null : prev));
+      savedTimerRef.current = null;
+    }, 1600);
+  };
 
   const newSubtotalPreview = useMemo(() => {
     const qty = Math.max(0, parseNonNegativeNumber(newQty));
@@ -87,6 +120,7 @@ export function WorkshopItemsTable({
 
   const handleStartEdit = (item: WorkshopOrderItem) => {
     setFormError(null);
+    setConfirmDeleteId(null);
     setEditingId(item.id);
     setEditDesc(item.description);
     setEditQty(formatQtyDisplay(item.quantity));
@@ -126,9 +160,20 @@ export function WorkshopItemsTable({
       });
       if (ok) {
         setEditingId(null);
+        flashSavedRow(itemId);
       }
     } finally {
       setSavingEditId(null);
+    }
+  };
+
+  const handleEditKeyDown = (e: KeyboardEvent<HTMLInputElement>, itemId: string) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void handleSaveEdit(itemId);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      handleCancelEdit();
     }
   };
 
@@ -175,9 +220,10 @@ export function WorkshopItemsTable({
     }
   };
 
-  const handleDelete = async (itemId: string) => {
+  const handleConfirmDelete = async (itemId: string) => {
     if (deletingId) return;
     setFormError(null);
+    setConfirmDeleteId(null);
     setDeletingId(itemId);
     try {
       const ok = await onDeleteItem(itemId);
@@ -212,8 +258,192 @@ export function WorkshopItemsTable({
         </div>
       )}
 
-      {/* Tabla de ítems */}
-      <div className="overflow-x-auto rounded-card border border-rule bg-paper-2">
+      {/* Vista móvil/tablet compacta en tarjetas (sin scroll horizontal, M-05) */}
+      <div className="space-y-2.5 md:hidden">
+        {items.length === 0 ? (
+          <div className="rounded-card border border-dashed border-rule bg-paper-3 px-4 py-6 text-center text-xs text-muted">
+            Aún no hay trabajos ni piezas de repuesto agregadas.
+          </div>
+        ) : (
+          items.map((item, idx) => {
+            const isEditingRow = editingId === item.id;
+            const isSavingRow = savingEditId === item.id;
+            const isDeletingRow = deletingId === item.id;
+            const awaitingDelete = confirmDeleteId === item.id;
+
+            if (isEditingRow) {
+              return (
+                <div
+                  key={item.id}
+                  className="space-y-2.5 rounded-card border border-accent/50 bg-accent-soft/20 p-3.5"
+                >
+                  <div className="flex items-center justify-between text-xs font-medium text-muted">
+                    <span className="measured">Editando #{idx + 1}</span>
+                    <span className="measured text-accent">
+                      {formatQuetzales(editSubtotalPreview)}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={editDesc}
+                    onChange={(e) => setEditDesc(e.target.value)}
+                    onKeyDown={(e) => handleEditKeyDown(e, item.id)}
+                    maxLength={255}
+                    aria-label="Descripción del ítem"
+                    className="field-input"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-muted">
+                        Unidades
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={editQty}
+                        onChange={(e) => setEditQty(e.target.value)}
+                        onKeyDown={(e) => handleEditKeyDown(e, item.id)}
+                        aria-label="Unidades"
+                        className="field-input measured text-right"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-muted">
+                        Precio (Q)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={editPrice}
+                        onChange={(e) => setEditPrice(e.target.value)}
+                        onKeyDown={(e) => handleEditKeyDown(e, item.id)}
+                        aria-label="Precio unitario en Quetzales"
+                        className="field-input measured text-right"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleCancelEdit}
+                      disabled={isSavingRow}
+                      className="btn-secondary text-xs"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveEdit(item.id)}
+                      disabled={isSavingRow || !isOnline}
+                      className="btn-primary text-xs"
+                    >
+                      {isSavingRow ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                      <span>Guardar</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={item.id}
+                className={`space-y-2 rounded-card border p-3.5 transition-colors duration-short ${
+                  justSavedId === item.id
+                    ? 'border-ok bg-ok-soft/30'
+                    : 'border-rule bg-paper-2'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-ink">
+                      <span className="measured mr-1.5 text-xs text-muted">#{idx + 1}</span>
+                      {item.description}
+                    </p>
+                    <p className="measured mt-0.5 text-xs text-muted">
+                      {formatQtyDisplay(item.quantity)} × {formatQuetzales(item.unit_price)}
+                    </p>
+                  </div>
+                  <span className="measured shrink-0 text-sm font-semibold text-ink">
+                    {formatQuetzales(item.subtotal)}
+                  </span>
+                </div>
+
+                {canEdit && (
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-rule pt-2">
+                    {awaitingDelete ? (
+                      <div role="alert" className="flex w-full items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-bad">¿Eliminar ítem?</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="btn-secondary min-h-[40px] px-3 py-1 text-xs"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isOnline || isDeletingRow}
+                            onClick={() => void handleConfirmDelete(item.id)}
+                            className="inline-flex min-h-[40px] items-center gap-1 rounded-pill border border-bad bg-bad px-3 py-1 text-xs font-medium text-bad-ink disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Eliminar</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(item)}
+                          disabled={!isOnline || isDeletingRow}
+                          className="btn-secondary min-h-[40px] px-3 py-1 text-xs"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          disabled={!isOnline || isDeletingRow}
+                          className="btn-danger min-h-[40px] px-3 py-1 text-xs"
+                        >
+                          {isDeletingRow ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          <span>Eliminar</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+
+        {items.length > 0 && (
+          <div className="flex items-center justify-between rounded-card border border-rule-2 bg-paper-3 px-4 py-2.5 text-xs">
+            <span className="font-medium uppercase tracking-wide text-ink-2">Total</span>
+            <span className="measured text-sm font-semibold text-ink">
+              {formatQuetzales(liveTotal)}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Tabla tabular de ítems para tablet horizontal y escritorio (md+) */}
+      <div className="hidden overflow-x-auto rounded-card border border-rule bg-paper-2 md:block">
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-rule bg-paper-3 text-[11px] font-medium uppercase tracking-wide text-muted">
@@ -222,7 +452,7 @@ export function WorkshopItemsTable({
               <th className="w-24 px-3 py-2.5 text-right">Unidades</th>
               <th className="w-28 px-3 py-2.5 text-right">Precio, Q</th>
               <th className="w-28 px-3 py-2.5 text-right">Total, Q</th>
-              {canEdit && <th className="w-24 px-3 py-2.5 text-right">Acciones</th>}
+              {canEdit && <th className="w-36 px-3 py-2.5 text-right">Acciones</th>}
             </tr>
           </thead>
 
@@ -241,6 +471,7 @@ export function WorkshopItemsTable({
                 const isEditingRow = editingId === item.id;
                 const isSavingRow = savingEditId === item.id;
                 const isDeletingRow = deletingId === item.id;
+                const awaitingDelete = confirmDeleteId === item.id;
 
                 if (isEditingRow) {
                   return (
@@ -253,9 +484,10 @@ export function WorkshopItemsTable({
                           type="text"
                           value={editDesc}
                           onChange={(e) => setEditDesc(e.target.value)}
+                          onKeyDown={(e) => handleEditKeyDown(e, item.id)}
                           maxLength={255}
                           aria-label="Descripción del ítem"
-                          className="field-input min-h-[36px] py-1.5 text-xs"
+                          className="field-input sm:min-h-[34px] sm:py-1.5 sm:text-xs"
                         />
                       </td>
                       <td className="px-2 py-2">
@@ -265,8 +497,9 @@ export function WorkshopItemsTable({
                           min="0.01"
                           value={editQty}
                           onChange={(e) => setEditQty(e.target.value)}
+                          onKeyDown={(e) => handleEditKeyDown(e, item.id)}
                           aria-label="Unidades"
-                          className="field-input measured min-h-[36px] py-1.5 text-right text-xs"
+                          className="field-input measured text-right sm:min-h-[34px] sm:py-1.5 sm:text-xs"
                         />
                       </td>
                       <td className="px-2 py-2">
@@ -276,22 +509,23 @@ export function WorkshopItemsTable({
                           min="0"
                           value={editPrice}
                           onChange={(e) => setEditPrice(e.target.value)}
+                          onKeyDown={(e) => handleEditKeyDown(e, item.id)}
                           aria-label="Precio unitario en Quetzales"
-                          className="field-input measured min-h-[36px] py-1.5 text-right text-xs"
+                          className="field-input measured text-right sm:min-h-[34px] sm:py-1.5 sm:text-xs"
                         />
                       </td>
                       <td className="measured px-3 py-2 text-right font-medium text-accent">
                         {formatQuetzales(editSubtotalPreview)}
                       </td>
                       <td className="px-2 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => void handleSaveEdit(item.id)}
                             disabled={isSavingRow || !isOnline}
                             aria-label="Guardar cambios del ítem"
-                            title="Guardar"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-ok/40 bg-ok-soft text-ok hover:bg-ok hover:text-accent-ink disabled:opacity-50"
+                            title="Guardar (Enter)"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-ok/40 bg-ok-soft text-ok transition-colors duration-micro hover:bg-ok hover:text-ok-ink disabled:opacity-50"
                           >
                             {isSavingRow ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
@@ -304,8 +538,8 @@ export function WorkshopItemsTable({
                             onClick={handleCancelEdit}
                             disabled={isSavingRow}
                             aria-label="Cancelar edición del ítem"
-                            title="Cancelar"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-rule bg-paper-2 text-muted hover:bg-paper-3 hover:text-ink"
+                            title="Cancelar (Esc)"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-rule bg-paper-2 text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -318,7 +552,9 @@ export function WorkshopItemsTable({
                 return (
                   <tr
                     key={item.id}
-                    className="transition-colors duration-micro hover:bg-paper-3/60"
+                    className={`transition-colors duration-short ${
+                      justSavedId === item.id ? 'bg-ok-soft/30' : 'hover:bg-paper-3/60'
+                    }`}
                   >
                     <td className="measured px-3 py-2.5 text-center text-muted">
                       {idx + 1}
@@ -337,32 +573,54 @@ export function WorkshopItemsTable({
                     </td>
                     {canEdit && (
                       <td className="px-2 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleStartEdit(item)}
-                            disabled={!isOnline || isDeletingRow}
-                            aria-label={`Editar ${item.description}`}
-                            title="Editar ítem"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-rule bg-paper-2 text-ink-2 hover:border-rule-2 hover:bg-paper-3 hover:text-ink disabled:opacity-50"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(item.id)}
-                            disabled={!isOnline || isDeletingRow}
-                            aria-label={`Eliminar ${item.description}`}
-                            title="Eliminar ítem"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-bad/30 bg-paper-2 text-bad hover:bg-bad hover:text-bad-ink disabled:opacity-50"
-                          >
-                            {isDeletingRow ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-                            ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        </div>
+                        {awaitingDelete ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="inline-flex h-8 items-center rounded-pill border border-rule bg-paper-2 px-2 text-[11px] font-medium text-ink-2 hover:bg-paper-3 hover:text-ink"
+                            >
+                              No
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleConfirmDelete(item.id)}
+                              disabled={!isOnline || isDeletingRow}
+                              aria-label={`Confirmar eliminación de ${item.description}`}
+                              className="inline-flex h-8 items-center gap-1 rounded-pill border border-bad bg-bad px-2.5 text-[11px] font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Eliminar</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(item)}
+                              disabled={!isOnline || isDeletingRow}
+                              aria-label={`Editar ${item.description}`}
+                              title="Editar ítem"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-rule bg-paper-2 text-ink-2 transition-colors duration-micro hover:border-rule-2 hover:bg-paper-3 hover:text-ink disabled:opacity-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(item.id)}
+                              disabled={!isOnline || isDeletingRow}
+                              aria-label={`Eliminar ${item.description}`}
+                              title="Eliminar ítem"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-pill border border-bad/30 bg-paper-2 text-bad transition-colors duration-micro hover:bg-bad hover:text-bad-ink disabled:opacity-50"
+                            >
+                              {isDeletingRow ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </td>
                     )}
                   </tr>
@@ -417,54 +675,56 @@ export function WorkshopItemsTable({
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="new-item-qty"
-                className="mb-1 block text-[11px] font-medium text-muted"
-              >
-                Unidades
-              </label>
-              <input
-                id="new-item-qty"
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={newQty}
-                onChange={(e) => setNewQty(e.target.value)}
-                className="field-input measured text-right"
-              />
-            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:col-span-4">
+              <div>
+                <label
+                  htmlFor="new-item-qty"
+                  className="mb-1 block text-[11px] font-medium text-muted"
+                >
+                  Unidades
+                </label>
+                <input
+                  id="new-item-qty"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={newQty}
+                  onChange={(e) => setNewQty(e.target.value)}
+                  className="field-input measured text-right"
+                />
+              </div>
 
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="new-item-price"
-                className="mb-1 block text-[11px] font-medium text-muted"
-              >
-                Precio (Q)
-              </label>
-              <input
-                id="new-item-price"
-                type="number"
-                step="0.01"
-                min="0"
-                value={newPrice}
-                onChange={(e) => setNewPrice(e.target.value)}
-                placeholder="0.00"
-                className="field-input measured text-right"
-              />
+              <div>
+                <label
+                  htmlFor="new-item-price"
+                  className="mb-1 block text-[11px] font-medium text-muted"
+                >
+                  Precio (Q)
+                </label>
+                <input
+                  id="new-item-price"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={newPrice}
+                  onChange={(e) => setNewPrice(e.target.value)}
+                  placeholder="0.00"
+                  className="field-input measured text-right"
+                />
+              </div>
             </div>
 
             <div className="flex flex-col justify-end sm:col-span-2">
               <span className="mb-1 block text-[11px] font-medium text-muted">
                 Subtotal
               </span>
-              <div className="measured flex min-h-[44px] items-center justify-end rounded-card border border-rule bg-paper-2 px-2.5 text-xs font-medium text-ink sm:min-h-[38px]">
+              <div className="measured flex min-h-[44px] items-center justify-end rounded-pill border border-rule bg-paper-2 px-2.5 text-xs font-medium text-ink sm:min-h-[40px]">
                 {formatQuetzales(newSubtotalPreview)}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-muted">
               Nuevo total estimado:{' '}
               <strong className="measured text-ink">
@@ -474,7 +734,7 @@ export function WorkshopItemsTable({
             <button
               type="submit"
               disabled={adding || !isOnline}
-              className="btn-primary min-h-[40px] px-3.5 text-xs sm:min-h-[36px]"
+              className="btn-primary min-h-[44px] px-3.5 text-xs sm:min-h-[36px]"
             >
               {adding ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />

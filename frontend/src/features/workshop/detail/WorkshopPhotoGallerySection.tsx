@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   ImagePlus,
   Loader2,
@@ -76,12 +77,24 @@ export function WorkshopPhotoGallerySection({
 }: WorkshopPhotoGallerySectionProps) {
   const [activeFilter, setActiveFilter] = useState<'ALL' | WorkshopPhotoType>('ALL');
   const [showUploader, setShowUploader] = useState(false);
+  const [discardUploaderConfirm, setDiscardUploaderConfirm] = useState(false);
   const [uploadCategory, setUploadCategory] = useState<WorkshopPhotoType>('DIAGNOSIS');
   const [pendingPhotos, setPendingPhotos] = useState<CapturedPhotoItem[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [lightboxTriggerEl, setLightboxTriggerEl] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConfirmDeleteId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteId]);
 
   const countsByCategory = useMemo(() => {
     const counts: Record<WorkshopPhotoType, number> = {
@@ -120,6 +133,7 @@ export function WorkshopPhotoGallerySection({
     const ok = await onUploadPhotos(uploadCategory, pendingPhotos);
     if (ok) {
       setPendingPhotos([]);
+      setDiscardUploaderConfirm(false);
       setShowUploader(false);
       if (activeFilter !== 'ALL' && activeFilter !== uploadCategory) {
         setActiveFilter(uploadCategory);
@@ -132,7 +146,19 @@ export function WorkshopPhotoGallerySection({
       setUploadCategory(activeFilter);
     }
     setPendingPhotos([]);
+    setDiscardUploaderConfirm(false);
     setShowUploader(true);
+  };
+
+  const handleRequestCloseUploader = () => {
+    if (uploadingPhotos) return;
+    if (pendingPhotos.length > 0 && !discardUploaderConfirm) {
+      setDiscardUploaderConfirm(true);
+      return;
+    }
+    setPendingPhotos([]);
+    setDiscardUploaderConfirm(false);
+    setShowUploader(false);
   };
 
   return (
@@ -148,9 +174,9 @@ export function WorkshopPhotoGallerySection({
         {canEdit && (
           <button
             type="button"
-            onClick={() => (showUploader ? setShowUploader(false) : handleOpenUploader())}
+            onClick={() => (showUploader ? handleRequestCloseUploader() : handleOpenUploader())}
             disabled={!isOnline || uploadingPhotos}
-            className="btn-secondary min-h-[40px] px-3 py-1.5 text-xs sm:min-h-[34px]"
+            className="btn-secondary min-h-[44px] px-3 py-1.5 text-xs sm:min-h-[34px]"
           >
             {showUploader ? (
               <>
@@ -176,8 +202,9 @@ export function WorkshopPhotoGallerySection({
           onClick={() => {
             setActiveFilter('ALL');
             setLightboxIndex(null);
+            setConfirmDeleteId(null);
           }}
-          className={`min-h-[36px] rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[30px] ${
+          className={`min-h-[44px] rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] ${
             activeFilter === 'ALL'
               ? 'border-accent bg-accent text-accent-ink'
               : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
@@ -197,8 +224,9 @@ export function WorkshopPhotoGallerySection({
               onClick={() => {
                 setActiveFilter(cat.value);
                 setLightboxIndex(null);
+                setConfirmDeleteId(null);
               }}
-              className={`min-h-[36px] rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[30px] ${
+              className={`min-h-[44px] rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] ${
                 active
                   ? 'border-accent bg-accent text-accent-ink'
                   : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
@@ -227,7 +255,7 @@ export function WorkshopPhotoGallerySection({
                     type="button"
                     onClick={() => setUploadCategory(cat.value)}
                     aria-pressed={selected}
-                    className={`min-h-[36px] rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[30px] ${
+                    className={`min-h-[44px] rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] ${
                       selected
                         ? 'border-accent bg-accent text-accent-ink'
                         : 'border-rule-2 bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
@@ -242,17 +270,52 @@ export function WorkshopPhotoGallerySection({
 
           <CameraCapture
             photos={pendingPhotos}
-            onChange={setPendingPhotos}
+            onChange={(next) => {
+              setPendingPhotos(next);
+              if (next.length === 0) setDiscardUploaderConfirm(false);
+            }}
             maxPhotos={6}
           />
+
+          {discardUploaderConfirm && pendingPhotos.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-pill border border-accent/45 bg-accent-soft px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-center gap-2 font-medium text-ink">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-accent" />
+                <span>
+                  Tienes {pendingPhotos.length}{' '}
+                  {pendingPhotos.length === 1 ? 'foto sin subir' : 'fotos sin subir'}. ¿Descartar?
+                </span>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDiscardUploaderConfirm(false)}
+                  className="btn-secondary min-h-[36px] px-2.5 py-1 text-xs sm:min-h-[30px]"
+                >
+                  Seguir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingPhotos([]);
+                    setDiscardUploaderConfirm(false);
+                    setShowUploader(false);
+                  }}
+                  className="btn-danger min-h-[36px] px-2.5 py-1 text-xs sm:min-h-[30px]"
+                >
+                  Descartar
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-rule pt-3">
             <button
               type="button"
-              onClick={() => {
-                setPendingPhotos([]);
-                setShowUploader(false);
-              }}
+              onClick={handleRequestCloseUploader}
               disabled={uploadingPhotos}
               className="btn-secondary text-xs"
             >
@@ -324,42 +387,52 @@ export function WorkshopPhotoGallerySection({
                     {label}
                   </span>
 
-                  {canEdit && (
+                  {canEdit && !awaitingConfirm && (
                     <button
                       type="button"
                       disabled={isDeleting || !isOnline}
-                      onClick={() => {
-                        if (awaitingConfirm) {
-                          setConfirmDeleteId(null);
-                          void onDeletePhoto(photo.id);
-                        } else {
-                          setConfirmDeleteId(photo.id);
-                        }
-                      }}
-                      onBlur={() => {
-                        if (awaitingConfirm) setConfirmDeleteId(null);
-                      }}
-                      aria-label={
-                        awaitingConfirm
-                          ? 'Confirmar eliminación de fotografía'
-                          : 'Eliminar fotografía'
-                      }
-                      title={awaitingConfirm ? 'Clic nuevamente para eliminar' : 'Eliminar foto'}
-                      className={`absolute right-2 top-2 inline-flex min-h-[32px] items-center justify-center gap-1 rounded-pill border px-2 text-[11px] font-medium transition-colors duration-micro ${
-                        awaitingConfirm
-                          ? 'border-bad bg-bad text-bad-ink'
-                          : 'border-bad/40 bg-paper-2/95 text-bad hover:bg-bad hover:text-bad-ink'
-                      }`}
+                      onClick={() => setConfirmDeleteId(photo.id)}
+                      aria-label="Eliminar fotografía"
+                      title="Eliminar foto"
+                      className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-pill border border-bad/40 bg-paper-2/95 text-bad transition-colors duration-micro hover:bg-bad hover:text-bad-ink sm:h-8 sm:w-8"
                     >
                       {isDeleting ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                       ) : (
-                        <>
-                          <Trash2 className="h-3.5 w-3.5" />
-                          {awaitingConfirm && <span>Eliminar</span>}
-                        </>
+                        <Trash2 className="h-3.5 w-3.5" />
                       )}
                     </button>
+                  )}
+
+                  {canEdit && awaitingConfirm && (
+                    <div
+                      role="alert"
+                      className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-paper-2/95 p-3 text-center"
+                    >
+                      <p className="text-xs font-medium text-ink">¿Eliminar fotografía?</p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="btn-secondary min-h-[36px] px-2.5 py-1 text-xs sm:min-h-[30px]"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting || !isOnline}
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            void onDeletePhoto(photo.id);
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-pill border border-bad bg-bad px-2.5 py-1 text-xs font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50 sm:min-h-[30px]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Eliminar</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
 

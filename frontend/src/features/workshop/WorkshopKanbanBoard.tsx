@@ -1,5 +1,5 @@
 import { useMemo, useState, type DragEvent } from 'react';
-import { Inbox } from 'lucide-react';
+import { Inbox, Info, List } from 'lucide-react';
 import {
   WORKSHOP_KANBAN_COLUMNS,
   type WorkshopKanbanStatus,
@@ -16,7 +16,9 @@ interface WorkshopKanbanBoardProps {
   isOnline: boolean;
   activeStatusFilter: WorkshopStatus | null;
   updatingOrderIds: Set<string>;
+  recentlyUpdatedOrderId: string | null;
   onChangeOrderStatus: (orderId: string, targetStatus: WorkshopStatus) => void;
+  onSwitchToList: () => void;
 }
 
 export function WorkshopKanbanBoard({
@@ -26,12 +28,14 @@ export function WorkshopKanbanBoard({
   isOnline,
   activeStatusFilter,
   updatingOrderIds,
+  recentlyUpdatedOrderId,
   onChangeOrderStatus,
+  onSwitchToList,
 }: WorkshopKanbanBoardProps) {
   const [draggingOrderId, setDraggingOrderId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<WorkshopKanbanStatus | null>(null);
 
-  const ordersByColumn = useMemo(() => {
+  const { ordersByColumn, cancelledCount } = useMemo(() => {
     const grouped: Record<WorkshopKanbanStatus, WorkshopOrder[]> = {
       NEW: [],
       IN_PROGRESS: [],
@@ -39,14 +43,17 @@ export function WorkshopKanbanBoard({
       READY_FOR_DELIVERY: [],
       DELIVERED: [],
     };
+    let cancelled = 0;
 
     for (const order of orders) {
-      if (order.status in grouped) {
+      if (order.status === 'CANCELLED') {
+        cancelled += 1;
+      } else if (order.status in grouped) {
         grouped[order.status as WorkshopKanbanStatus].push(order);
       }
     }
 
-    return grouped;
+    return { ordersByColumn: grouped, cancelledCount: cancelled };
   }, [orders]);
 
   const handleDragStart = (event: DragEvent<HTMLElement>, orderId: string) => {
@@ -102,79 +109,107 @@ export function WorkshopKanbanBoard({
   };
 
   return (
-    <section aria-label="Tablero Kanban de taller" className="-mx-1 overflow-x-auto px-1 pb-2">
-      <div className="flex min-w-max gap-3 lg:min-w-0">
-        {WORKSHOP_KANBAN_COLUMNS.map((column) => {
-          const columnOrders = ordersByColumn[column.status];
-          const isDropTarget = dragOverColumn === column.status;
-          const isDimmedByFilter =
-            activeStatusFilter !== null && activeStatusFilter !== column.status;
+    <div className="space-y-3">
+      {cancelledCount > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-card border border-rule bg-paper-2 px-4 py-2.5 text-xs text-ink-2"
+        >
+          <div className="flex items-center gap-2">
+            <Info className="h-4 w-4 shrink-0 text-muted" />
+            <span>
+              Hay <span className="measured font-medium text-ink">{cancelledCount}</span>{' '}
+              {cancelledCount === 1
+                ? 'orden cancelada oculta en vista Kanban.'
+                : 'órdenes canceladas ocultas en vista Kanban.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onSwitchToList}
+            className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+          >
+            <List className="h-3.5 w-3.5" />
+            <span>Ver en vista Lista</span>
+          </button>
+        </div>
+      )}
 
-          return (
-            <div
-              key={column.status}
-              onDragOver={(e) => handleColumnDragOver(e, column.status)}
-              onDragLeave={(e) => handleColumnDragLeave(e, column.status)}
-              onDrop={(e) => handleColumnDrop(e, column.status)}
-              className={`flex w-[268px] shrink-0 flex-col rounded-card border transition-colors duration-micro lg:w-auto lg:min-w-[216px] lg:flex-1 ${
-                isDropTarget
-                  ? 'border-accent bg-accent-soft/25'
-                  : activeStatusFilter === column.status
-                    ? 'border-accent/60 bg-paper-3/60'
-                    : 'border-rule bg-paper-3/50'
-              } ${isDimmedByFilter ? 'opacity-65' : ''}`}
-            >
-              {/* Encabezado de columna */}
-              <div className="flex items-center justify-between gap-2 border-b border-rule px-3 py-2.5">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className={`h-2 w-2 shrink-0 rounded-full ${column.dotClass}`}
-                  />
-                  <h2 className="max-w-none truncate text-xs font-medium tracking-normal text-ink">
-                    {column.label}
-                  </h2>
-                </div>
-                <span
-                  className={`measured shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium ${column.badgeClass}`}
-                >
-                  {columnOrders.length}
-                </span>
-              </div>
+      <section aria-label="Tablero Kanban de taller" className="-mx-1 overflow-x-auto px-1 pb-2">
+        <div className="flex min-w-max gap-3 lg:min-w-0">
+          {WORKSHOP_KANBAN_COLUMNS.map((column) => {
+            const columnOrders = ordersByColumn[column.status];
+            const isDropTarget = dragOverColumn === column.status;
+            const isDimmedByFilter =
+              activeStatusFilter !== null && activeStatusFilter !== column.status;
 
-              {/* Tarjetas de la columna */}
-              <div className="flex flex-1 flex-col gap-2.5 p-2.5">
-                {columnOrders.length > 0 ? (
-                  columnOrders.map((order) => (
-                    <WorkshopOrderCard
-                      key={order.id}
-                      order={order}
-                      canModify={canModifyWorkshopOrder(order, currentUserId, isAdmin)}
-                      isOnline={isOnline}
-                      isUpdating={updatingOrderIds.has(order.id)}
-                      isDragging={draggingOrderId === order.id}
-                      onDragStart={handleDragStart}
-                      onDragEnd={handleDragEnd}
-                      onStatusChange={onChangeOrderStatus}
+            return (
+              <div
+                key={column.status}
+                onDragOver={(e) => handleColumnDragOver(e, column.status)}
+                onDragLeave={(e) => handleColumnDragLeave(e, column.status)}
+                onDrop={(e) => handleColumnDrop(e, column.status)}
+                className={`flex w-[268px] shrink-0 flex-col rounded-card border transition-colors duration-micro lg:w-auto lg:min-w-[216px] lg:flex-1 ${
+                  isDropTarget
+                    ? 'border-accent bg-accent-soft/25'
+                    : activeStatusFilter === column.status
+                      ? 'border-accent/60 bg-paper-3/60'
+                      : 'border-rule bg-paper-3/50'
+                } ${isDimmedByFilter ? 'opacity-65' : ''}`}
+              >
+                {/* Encabezado de columna */}
+                <div className="flex items-center justify-between gap-2 border-b border-rule px-3 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 shrink-0 rounded-full ${column.dotClass}`}
                     />
-                  ))
-                ) : (
-                  <div
-                    className={`flex flex-1 flex-col items-center justify-center rounded-pill border border-dashed px-3 py-8 text-center text-xs transition-colors duration-micro ${
-                      isDropTarget
-                        ? 'border-accent bg-accent-soft/30 text-accent'
-                        : 'border-rule text-muted'
-                    }`}
-                  >
-                    <Inbox className="mb-1.5 h-4 w-4 opacity-70" />
-                    <span>{isDropTarget ? 'Soltar aquí' : 'Sin órdenes'}</span>
+                    <h2 className="max-w-none truncate text-xs font-medium tracking-normal text-ink">
+                      {column.label}
+                    </h2>
                   </div>
-                )}
+                  <span
+                    className={`measured shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium ${column.badgeClass}`}
+                  >
+                    {columnOrders.length}
+                  </span>
+                </div>
+
+                {/* Tarjetas de la columna */}
+                <div className="flex flex-1 flex-col gap-2.5 p-2.5">
+                  {columnOrders.length > 0 ? (
+                    columnOrders.map((order) => (
+                      <WorkshopOrderCard
+                        key={order.id}
+                        order={order}
+                        canModify={canModifyWorkshopOrder(order, currentUserId, isAdmin)}
+                        isOnline={isOnline}
+                        isUpdating={updatingOrderIds.has(order.id)}
+                        isRecentlyUpdated={recentlyUpdatedOrderId === order.id}
+                        isDragging={draggingOrderId === order.id}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                        onStatusChange={onChangeOrderStatus}
+                      />
+                    ))
+                  ) : (
+                    <div
+                      className={`flex flex-1 flex-col items-center justify-center rounded-pill border border-dashed px-3 py-8 text-center text-xs transition-colors duration-micro ${
+                        isDropTarget
+                          ? 'border-accent bg-accent-soft/30 text-accent'
+                          : 'border-rule text-muted'
+                      }`}
+                    >
+                      <Inbox className="mb-1.5 h-4 w-4 opacity-70" />
+                      <span>{isDropTarget ? 'Soltar aquí' : 'Sin órdenes'}</span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
+            );
+          })}
+        </div>
+      </section>
+    </div>
   );
 }

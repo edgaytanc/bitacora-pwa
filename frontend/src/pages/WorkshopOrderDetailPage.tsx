@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,6 +7,8 @@ import {
   CloudOff,
   Flame,
   Info,
+  Loader2,
+  Printer,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -91,11 +93,13 @@ function WorkshopOrderDetailSkeleton() {
 
 export function WorkshopOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAdmin } = useAuth();
   const { isOnline } = useSync();
 
   const [order, setOrder] = useState<WorkshopOrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 
@@ -108,7 +112,7 @@ export function WorkshopOrderDetailPage() {
   const [changingStatus, setChangingStatus] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
-  const [loadingPdf, setLoadingPdf] = useState(false);
+  const [pdfLoadingMode, setPdfLoadingMode] = useState<'print' | 'download' | null>(null);
   const [showDeliveryPanel, setShowDeliveryPanel] = useState(false);
 
   const signaturesSectionRef = useRef<HTMLDivElement | null>(null);
@@ -116,7 +120,10 @@ export function WorkshopOrderDetailPage() {
   const pdfUrlsToRevokeRef = useRef<string[]>([]);
 
   const loadOrder = useCallback(
-    async (signal?: AbortSignal, silent = false) => {
+    async (signal?: AbortSignal, options?: { silent?: boolean; manual?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      const manual = Boolean(options?.manual);
+
       if (!id) {
         setLoading(false);
         setError('Identificador de orden inválido.');
@@ -126,6 +133,8 @@ export function WorkshopOrderDetailPage() {
       if (!silent) {
         setLoading(true);
         setError(null);
+      } else if (manual) {
+        setRefreshing(true);
       }
 
       try {
@@ -133,6 +142,9 @@ export function WorkshopOrderDetailPage() {
         if (signal?.aborted) return;
         setOrder(data);
         setError(null);
+        if (manual) {
+          setFeedback({ type: 'ok', text: 'Orden actualizada correctamente.' });
+        }
       } catch (err) {
         if (isAbortError(err) || signal?.aborted) return;
         const msg = extractApiError(
@@ -145,8 +157,9 @@ export function WorkshopOrderDetailPage() {
           setFeedback({ type: 'err', text: msg });
         }
       } finally {
-        if (!signal?.aborted && !silent) {
-          setLoading(false);
+        if (!signal?.aborted) {
+          if (!silent) setLoading(false);
+          if (manual) setRefreshing(false);
         }
       }
     },
@@ -158,9 +171,20 @@ export function WorkshopOrderDetailPage() {
     const controller = new AbortController();
     setShowDeliveryPanel(false);
     setFeedback(null);
-    void loadOrder(controller.signal, false);
+    void loadOrder(controller.signal, { silent: false });
     return () => controller.abort();
   }, [loadOrder]);
+
+  // Abrir automáticamente panel de entrega y firma cuando llega desde el tablero (?deliver=1)
+  useEffect(() => {
+    if (!order || searchParams.get('deliver') !== '1') return;
+    if (canModifyWorkshopOrder(order, user?.id, isAdmin) && order.status !== 'DELIVERED') {
+      setShowDeliveryPanel(true);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('deliver');
+    setSearchParams(nextParams, { replace: true });
+  }, [order, searchParams, setSearchParams, user?.id, isAdmin]);
 
   // Cargar técnicos disponibles para reasignación (solo cuando hay conexión)
   useEffect(() => {
@@ -292,7 +316,7 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await createWorkshopOrderItem(order.id, payload);
-      await loadOrder(undefined, true);
+      await loadOrder(undefined, { silent: true });
       setFeedback({ type: 'ok', text: 'Ítem agregado a la orden.' });
       return true;
     } catch (err) {
@@ -312,7 +336,7 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await updateWorkshopOrderItem(order.id, itemId, payload);
-      await loadOrder(undefined, true);
+      await loadOrder(undefined, { silent: true });
       setFeedback({ type: 'ok', text: 'Ítem actualizado y total recalculado.' });
       return true;
     } catch (err) {
@@ -329,7 +353,7 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await deleteWorkshopOrderItem(order.id, itemId);
-      await loadOrder(undefined, true);
+      await loadOrder(undefined, { silent: true });
       setFeedback({ type: 'ok', text: 'Ítem eliminado y total recalculado.' });
       return true;
     } catch (err) {
@@ -351,6 +375,7 @@ export function WorkshopOrderDetailPage() {
 
     let uploadedCount = 0;
     let failedCount = 0;
+    let lastErrorMessage: string | null = null;
 
     try {
       for (const item of items) {
@@ -361,13 +386,14 @@ export function WorkshopOrderDetailPage() {
             caption: item.caption,
           });
           uploadedCount += 1;
-        } catch {
+        } catch (err) {
           failedCount += 1;
+          lastErrorMessage = extractApiError(err, 'Error al subir fotografía.');
         }
       }
 
       if (uploadedCount > 0) {
-        await loadOrder(undefined, true);
+        await loadOrder(undefined, { silent: true });
       }
 
       if (failedCount === 0) {
@@ -384,14 +410,14 @@ export function WorkshopOrderDetailPage() {
       if (uploadedCount > 0) {
         setFeedback({
           type: 'info',
-          text: `Se subieron ${uploadedCount} foto(s), pero ${failedCount} no pudieron cargarse.`,
+          text: `Se subieron ${uploadedCount} foto(s), pero ${failedCount} no pudieron cargarse${lastErrorMessage ? `: ${lastErrorMessage}` : '.'}`,
         });
         return true;
       }
 
       setFeedback({
         type: 'err',
-        text: 'No se pudieron subir las fotografías seleccionadas.',
+        text: lastErrorMessage || 'No se pudieron subir las fotografías seleccionadas.',
       });
       return false;
     } finally {
@@ -405,7 +431,7 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await deleteWorkshopOrderPhoto(order.id, photoId);
-      await loadOrder(undefined, true);
+      await loadOrder(undefined, { silent: true });
       setFeedback({ type: 'ok', text: 'Fotografía eliminada.' });
     } catch (err) {
       setFeedback({
@@ -418,8 +444,8 @@ export function WorkshopOrderDetailPage() {
   };
 
   const handlePdfAction = async (mode: 'print' | 'download') => {
-    if (!order || loadingPdf) return;
-    setLoadingPdf(true);
+    if (!order || pdfLoadingMode !== null) return;
+    setPdfLoadingMode(mode);
     setFeedback(null);
 
     pdfAbortRef.current?.abort();
@@ -484,7 +510,7 @@ export function WorkshopOrderDetailPage() {
       setFeedback({ type: 'err', text: msg });
     } finally {
       if (pdfAbortRef.current === controller) pdfAbortRef.current = null;
-      setLoadingPdf(false);
+      setPdfLoadingMode(null);
     }
   };
 
@@ -510,7 +536,7 @@ export function WorkshopOrderDetailPage() {
           <div className="pt-1">
             <button
               type="button"
-              onClick={() => void loadOrder(undefined, false)}
+              onClick={() => void loadOrder(undefined, { silent: false })}
               className="btn-primary text-xs"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -564,24 +590,42 @@ export function WorkshopOrderDetailPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadOrder(undefined, true)}
-          disabled={!isOnline}
-          className="btn-secondary min-h-[40px] self-start text-xs sm:min-h-[36px] sm:self-auto"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>Actualizar</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handlePdfAction('print')}
+            disabled={!isOnline || pdfLoadingMode !== null}
+            className="btn-primary min-h-[44px] text-xs sm:min-h-[36px] lg:hidden"
+          >
+            {pdfLoadingMode === 'print' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Printer className="h-3.5 w-3.5" />
+            )}
+            <span>{pdfLoadingMode === 'print' ? 'Generando…' : 'Boleta PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadOrder(undefined, { silent: true, manual: true })}
+            disabled={!isOnline || refreshing}
+            className="btn-secondary min-h-[44px] text-xs sm:min-h-[36px]"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
+            />
+            <span>{refreshing ? 'Actualizando…' : 'Actualizar'}</span>
+          </button>
+        </div>
       </header>
 
-      {/* Banner offline */}
+      {/* Banner offline (contraste unificado con tablero y asignaciones, m-04) */}
       {!isOnline && (
         <div
           role="status"
-          className="flex items-center gap-2.5 rounded-card border border-accent/40 bg-accent-soft px-4 py-2.5 text-xs font-medium text-accent"
+          className="flex items-center gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs font-medium text-ink"
         >
-          <CloudOff className="h-4 w-4 shrink-0" />
+          <CloudOff className="h-4 w-4 shrink-0 text-accent" />
           <span>
             Sin conexión a internet. Las ediciones, subida de fotos y descarga de PDF
             requieren conexión con el servidor.
@@ -615,9 +659,9 @@ export function WorkshopOrderDetailPage() {
             type="button"
             onClick={() => setFeedback(null)}
             aria-label="Cerrar aviso"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-pill opacity-80 hover:opacity-100"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-current transition-colors duration-micro hover:bg-paper-3 sm:h-8 sm:w-8"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           </button>
         </div>
       )}
@@ -677,7 +721,7 @@ export function WorkshopOrderDetailPage() {
           canModify={canModify}
           isOnline={isOnline}
           changingStatus={changingStatus}
-          loadingPdf={loadingPdf}
+          pdfLoadingMode={pdfLoadingMode}
           onRequestStatusChange={handleStatusChange}
           onOpenDeliveryFlow={() => setShowDeliveryPanel(true)}
           onPrintPdf={() => void handlePdfAction('print')}

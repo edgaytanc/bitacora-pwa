@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Briefcase,
   Building2,
   Cpu,
@@ -22,6 +23,7 @@ import type {
   WorkshopOrderDetail,
 } from '../../../types/workshop';
 import type { WorkshopTechnicianOption } from '../useWorkshopBoard';
+import { sanitizePhoneHref } from '../utils';
 
 interface WorkshopEquipmentCardProps {
   order: WorkshopOrderDetail;
@@ -43,6 +45,7 @@ export function WorkshopEquipmentCard({
   onSaveOrder,
 }: WorkshopEquipmentCardProps) {
   const [isEditing, setIsEditing] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -62,8 +65,42 @@ export function WorkshopEquipmentCard({
   const [physicalCondition, setPhysicalCondition] = useState(order.physical_condition);
   const [generalNotes, setGeneralNotes] = useState(order.general_notes);
 
+  const isDirty = useMemo(() => {
+    if (!isEditing) return false;
+    return (
+      assignedTechnician !== (order.assigned_technician || '') ||
+      isUrgent !== order.is_urgent ||
+      deviceModel.trim() !== (order.device_model || '').trim() ||
+      serialNumber.trim() !== (order.serial_number || '').trim() ||
+      devicePassword.trim() !== (order.device_password || '').trim() ||
+      hasCharger !== order.has_charger ||
+      hasBag !== order.has_bag ||
+      requiresBackup !== order.requires_backup ||
+      backupNotes.trim() !== (order.backup_notes || '').trim() ||
+      reportedFault.trim() !== (order.reported_fault || '').trim() ||
+      physicalCondition.trim() !== (order.physical_condition || '').trim() ||
+      generalNotes.trim() !== (order.general_notes || '').trim()
+    );
+  }, [
+    isEditing,
+    assignedTechnician,
+    isUrgent,
+    deviceModel,
+    serialNumber,
+    devicePassword,
+    hasCharger,
+    hasBag,
+    requiresBackup,
+    backupNotes,
+    reportedFault,
+    physicalCondition,
+    generalNotes,
+    order,
+  ]);
+
   useEffect(() => {
     setIsEditing(false);
+    setDiscardConfirmOpen(false);
     setShowPassword(false);
     setFormError(null);
   }, [order.id]);
@@ -72,6 +109,7 @@ export function WorkshopEquipmentCard({
   useEffect(() => {
     if (!canEdit && isEditing) {
       setIsEditing(false);
+      setDiscardConfirmOpen(false);
       setFormError(null);
     }
   }, [canEdit, isEditing]);
@@ -90,8 +128,22 @@ export function WorkshopEquipmentCard({
     setPhysicalCondition(order.physical_condition || '');
     setGeneralNotes(order.general_notes || '');
     setFormError(null);
+    setDiscardConfirmOpen(false);
     setIsEditing(true);
   };
+
+  const requestCancelEdit = () => {
+    if (isSaving) return;
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    setIsEditing(false);
+    setDiscardConfirmOpen(false);
+    setFormError(null);
+  };
+
+  const phoneHref = sanitizePhoneHref(order.client_phone);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -159,20 +211,50 @@ export function WorkshopEquipmentCard({
         {isEditing && (
           <button
             type="button"
-            onClick={() => {
-              setIsEditing(false);
-              setFormError(null);
-            }}
+            onClick={requestCancelEdit}
             disabled={isSaving}
             aria-label="Cancelar edición de ficha"
-            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink"
+            className="flex h-11 w-11 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
           >
             <X className="h-4 w-4" />
           </button>
         )}
       </div>
 
-      {/* Bloque Cliente (siempre visible como contexto) */}
+      {/* Confirmación inline de descarte (isDirty, C-05) */}
+      {isEditing && discardConfirmOpen && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2.5 rounded-card border border-accent/45 bg-accent-soft px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2 font-medium text-ink">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+            <span>Tienes cambios sin guardar en la ficha. ¿Descartarlos?</span>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDiscardConfirmOpen(false)}
+              className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+            >
+              Seguir editando
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDiscardConfirmOpen(false);
+                setIsEditing(false);
+                setFormError(null);
+              }}
+              className="btn-danger min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+            >
+              Descartar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bloque Cliente (siempre visible como contexto con contacto accionable) */}
       <div className="rounded-card border border-rule bg-paper-3 p-3.5">
         <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted">
           <Building2 className="h-3.5 w-3.5 text-accent" />
@@ -188,12 +270,26 @@ export function WorkshopEquipmentCard({
           <div className="space-y-1 text-ink-2">
             <p className="flex items-center gap-1.5">
               <Phone className="h-3.5 w-3.5 shrink-0 text-muted" />
-              <span className="measured">{order.client_phone || 'Sin teléfono'}</span>
+              {phoneHref ? (
+                <a
+                  href={phoneHref}
+                  className="measured font-medium text-ink underline-offset-2 hover:text-accent hover:underline"
+                >
+                  {order.client_phone}
+                </a>
+              ) : (
+                <span className="measured text-muted">Sin teléfono</span>
+              )}
             </p>
             {order.client_email && (
               <p className="flex items-center gap-1.5 break-all">
                 <Mail className="h-3.5 w-3.5 shrink-0 text-muted" />
-                <span>{order.client_email}</span>
+                <a
+                  href={`mailto:${order.client_email}`}
+                  className="hover:text-accent hover:underline"
+                >
+                  {order.client_email}
+                </a>
               </p>
             )}
           </div>
@@ -262,7 +358,7 @@ export function WorkshopEquipmentCard({
                 onChange={(e) => setDevicePassword(e.target.value)}
                 maxLength={120}
                 placeholder="Opcional"
-                className="field-input"
+                className="field-input measured"
               />
             </div>
 
@@ -291,73 +387,81 @@ export function WorkshopEquipmentCard({
             )}
           </div>
 
-          {/* Checklist de accesorios y celeridad */}
+          {/* Checklist de accesorios y celeridad (unificado con NewWorkshopOrderModal, m-02) */}
           <div className="space-y-2.5">
-            <p className="text-xs font-medium text-muted">Checklist de ingreso y prioridad</p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <label
-                className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-card border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
-                  hasCharger
-                    ? 'border-accent/50 bg-accent-soft text-accent'
-                    : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={hasCharger}
-                  onChange={(e) => setHasCharger(e.target.checked)}
-                  className="h-4 w-4 accent-current"
-                />
-                <span>Cargador</span>
-              </label>
-
-              <label
-                className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-card border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
-                  hasBag
-                    ? 'border-accent/50 bg-accent-soft text-accent'
-                    : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={hasBag}
-                  onChange={(e) => setHasBag(e.target.checked)}
-                  className="h-4 w-4 accent-current"
-                />
-                <span>Maletín</span>
-              </label>
-
-              <label
-                className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-card border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
-                  requiresBackup
-                    ? 'border-cool/50 bg-cool-soft text-cool'
-                    : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={requiresBackup}
-                  onChange={(e) => setRequiresBackup(e.target.checked)}
-                  className="h-4 w-4 accent-current"
-                />
-                <span>Backup</span>
-              </label>
-
-              <label
-                className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-card border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
+            <p className="text-xs font-medium text-muted">Prioridad y accesorios de ingreso</p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isUrgent}
+                onClick={() => setIsUrgent((prev) => !prev)}
+                className={`flex min-h-[44px] items-center justify-between gap-2 rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
                   isUrgent
-                    ? 'border-bad/50 bg-bad-soft text-bad'
-                    : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3'
+                    ? 'border-bad bg-bad-soft text-bad'
+                    : 'border-rule-2 bg-paper-3 text-ink-2 hover:text-ink'
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={isUrgent}
-                  onChange={(e) => setIsUrgent(e.target.checked)}
-                  className="h-4 w-4 accent-current"
-                />
-                <span>Celeridad</span>
-              </label>
+                <span className="inline-flex items-center gap-1.5">
+                  <Flame className="h-3.5 w-3.5 shrink-0" />
+                  <span>Celeridad</span>
+                </span>
+                <span className="measured text-[11px]">{isUrgent ? 'Sí' : 'No'}</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hasCharger}
+                onClick={() => setHasCharger((prev) => !prev)}
+                className={`flex min-h-[44px] items-center justify-between gap-2 rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
+                  hasCharger
+                    ? 'border-accent bg-accent-soft text-accent'
+                    : 'border-rule-2 bg-paper-3 text-ink-2 hover:text-ink'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Plug className="h-3.5 w-3.5 shrink-0" />
+                  <span>Cargador</span>
+                </span>
+                <span className="measured text-[11px]">{hasCharger ? 'Sí' : 'No'}</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hasBag}
+                onClick={() => setHasBag((prev) => !prev)}
+                className={`flex min-h-[44px] items-center justify-between gap-2 rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
+                  hasBag
+                    ? 'border-accent bg-accent-soft text-accent'
+                    : 'border-rule-2 bg-paper-3 text-ink-2 hover:text-ink'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Briefcase className="h-3.5 w-3.5 shrink-0" />
+                  <span>Maletín</span>
+                </span>
+                <span className="measured text-[11px]">{hasBag ? 'Sí' : 'No'}</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={requiresBackup}
+                onClick={() => setRequiresBackup((prev) => !prev)}
+                className={`flex min-h-[44px] items-center justify-between gap-2 rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro ${
+                  requiresBackup
+                    ? 'border-cool bg-cool-soft text-cool'
+                    : 'border-rule-2 bg-paper-3 text-ink-2 hover:text-ink'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <HardDrive className="h-3.5 w-3.5 shrink-0" />
+                  <span>Backup</span>
+                </span>
+                <span className="measured text-[11px]">{requiresBackup ? 'Sí' : 'No'}</span>
+              </button>
             </div>
 
             {requiresBackup && (
@@ -437,10 +541,7 @@ export function WorkshopEquipmentCard({
           <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-3.5">
             <button
               type="button"
-              onClick={() => {
-                setIsEditing(false);
-                setFormError(null);
-              }}
+              onClick={requestCancelEdit}
               disabled={isSaving}
               className="btn-secondary"
             >
@@ -487,7 +588,7 @@ export function WorkshopEquipmentCard({
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      className="inline-flex items-center gap-1 rounded-pill border border-rule bg-paper-3 px-2 py-0.5 text-[11px] font-medium text-ink-2 hover:text-ink"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-pill border border-rule bg-paper-3 px-2.5 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:border-rule-2 hover:text-ink sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[11px]"
                     >
                       {showPassword ? (
                         <>
