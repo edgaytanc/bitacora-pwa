@@ -164,15 +164,19 @@ export function Layout() {
           ? isAdmin
             ? 'Asignación de Servicios'
             : 'Mis Asignaciones'
-          : location.pathname === '/clients'
-            ? 'Gestión de Clientes'
-            : location.pathname === '/users'
-              ? 'Usuarios y Roles'
-              : location.pathname === '/reports'
-                ? 'Reportes Ejecutivos'
-                : isAdmin
-                  ? 'Tablero de Supervisión'
-                  : 'Mi Operación en Campo';
+          : location.pathname === '/workshop'
+            ? 'Taller Interno'
+            : location.pathname.startsWith('/workshop/')
+              ? 'Orden de Taller'
+              : location.pathname === '/clients'
+                ? 'Gestión de Clientes'
+                : location.pathname === '/users'
+                  ? 'Usuarios y Roles'
+                  : location.pathname === '/reports'
+                    ? 'Reportes Ejecutivos'
+                    : isAdmin
+                      ? 'Tablero de Supervisión'
+                      : 'Mi Operación en Campo';
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `flex items-center gap-3 whitespace-nowrap rounded-pill px-3 py-2 text-sm font-medium transition-colors duration-micro ${
@@ -216,6 +220,11 @@ export function Layout() {
             <NavLink to="/assignments" className={navLinkClass}>
               <CalendarCheck2 className="h-4 w-4 shrink-0" />
               <span>{isAdmin ? 'Asignaciones' : 'Mis Asignaciones'}</span>
+            </NavLink>
+
+            <NavLink to="/workshop" className={navLinkClass}>
+              <Wrench className="h-4 w-4 shrink-0" />
+              <span>Taller</span>
             </NavLink>
 
             <NavLink
@@ -388,13 +397,15 @@ export function Layout() {
                     aria-haspopup="menu"
                     aria-label="Menú de perfil y sesión"
                     className={`measured relative flex h-11 w-11 items-center justify-center rounded-pill border text-xs font-medium transition-colors duration-micro sm:h-9 sm:w-9 ${
-                      location.pathname === '/reports'
+                      location.pathname === '/reports' ||
+                      location.pathname.startsWith('/workshop')
                         ? 'border-accent bg-accent-soft text-accent'
                         : 'border-rule-2 bg-paper-3 text-ink hover:border-accent hover:text-accent'
                     }`}
                   >
                     {initials}
-                    {location.pathname === '/reports' && (
+                    {(location.pathname === '/reports' ||
+                      location.pathname.startsWith('/workshop')) && (
                       <span
                         aria-hidden="true"
                         className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent"
@@ -411,6 +422,21 @@ export function Layout() {
                         <p className="truncate font-medium text-ink">{displayName}</p>
                         <p className="truncate text-muted">{roleLabel}</p>
                       </div>
+                      <NavLink
+                        to="/workshop"
+                        role="menuitem"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className={({ isActive }) =>
+                          `mt-1 flex min-h-[44px] w-full items-center gap-2 rounded-pill border px-2.5 py-2 text-left font-medium transition-colors duration-micro ${
+                            isActive
+                              ? 'border-rule-2 bg-paper-3 text-accent'
+                              : 'border-transparent text-ink hover:bg-paper-3'
+                          }`
+                        }
+                      >
+                        <Wrench className="h-3.5 w-3.5 shrink-0 text-accent" />
+                        <span>Taller</span>
+                      </NavLink>
                       {isAdmin && (
                         <NavLink
                           to="/reports"
@@ -460,11 +486,7 @@ export function Layout() {
           aria-label="Navegación móvil"
           className="fixed inset-x-0 bottom-0 z-sticky-nav border-t border-rule bg-paper-2 safe-bottom lg:hidden"
         >
-          <div
-            className={`mx-auto grid max-w-md items-center px-2 pt-1.5 ${
-              isAdmin ? 'grid-cols-5' : 'grid-cols-4'
-            }`}
-          >
+          <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 pt-1.5">
             <NavLink
               to="/"
               end
@@ -498,7 +520,7 @@ export function Layout() {
               <span>Nueva</span>
             </Link>
 
-            {isAdmin && (
+            {isAdmin ? (
               <NavLink
                 to="/users"
                 className={({ isActive }) =>
@@ -509,6 +531,18 @@ export function Layout() {
               >
                 <Users className="h-5 w-5" />
                 <span>Usuarios</span>
+              </NavLink>
+            ) : (
+              <NavLink
+                to="/workshop"
+                className={({ isActive }) =>
+                  `flex min-h-[44px] flex-col items-center justify-center gap-1 whitespace-nowrap rounded-pill py-1.5 text-xs font-medium transition-colors duration-micro ${
+                    isActive ? 'text-accent' : 'text-muted hover:text-ink'
+                  }`
+                }
+              >
+                <Wrench className="h-5 w-5" />
+                <span>Taller</span>
               </NavLink>
             )}
 

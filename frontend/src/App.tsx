@@ -11,6 +11,8 @@ import { ClientsPage } from './pages/ClientsPage';
 import { ExecutiveReportsPage } from './pages/ExecutiveReportsPage';
 import { UsersPage } from './pages/UsersPage';
 import { AssignmentsPage } from './pages/AssignmentsPage';
+import { WorkshopBoardPage } from './pages/WorkshopBoardPage';
+import { WorkshopOrderDetailPage } from './pages/WorkshopOrderDetailPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { isAuthenticated } = useAuth();
@@ -48,6 +50,14 @@ const router = createBrowserRouter([
       {
         path: '/assignments',
         element: <AssignmentsPage />,
+      },
+      {
+        path: '/workshop',
+        element: <WorkshopBoardPage />,
+      },
+      {
+        path: '/workshop/:id',
+        element: <WorkshopOrderDetailPage />,
       },
       {
         path: '/new',
