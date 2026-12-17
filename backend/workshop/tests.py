@@ -9,6 +9,11 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from logs.models import Client, Organization, User
+from workshop.barcode import (
+    encode_code128b_codes,
+    generate_code128_data_uri,
+    generate_code128_svg,
+)
 from workshop.models import (
     WorkshopOrder,
     WorkshopOrderItem,
@@ -588,3 +593,105 @@ class WorkshopAPITests(APITestCase):
         del_order_admin = self.client.delete(f"/api/workshop/orders/{order_a.id}/")
         self.assertEqual(del_order_admin.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(WorkshopOrder.objects.filter(pk=order_a.id).exists())
+
+    def test_code128_barcode_svg_generation(self):
+        codes = encode_code128b_codes("TRX-A1001")
+        # Start B (104), 9 chars, checksum, Stop (106)
+        self.assertEqual(codes[0], 104)
+        self.assertEqual(codes[-1], 106)
+        self.assertEqual(len(codes), 12)
+
+        svg = generate_code128_svg("TRX-A1001")
+        self.assertTrue(svg.startswith("<svg "))
+        self.assertIn("</svg>", svg)
+        self.assertIn("<rect ", svg)
+        self.assertIn("TRX-A1001", svg)
+
+        data_uri = generate_code128_data_uri("TRX-A1001")
+        self.assertTrue(data_uri.startswith("data:image/svg+xml;base64,"))
+
+        with self.assertRaises(ValueError):
+            encode_code128b_codes("   ")
+
+    def test_order_pdf_endpoint_renders_valid_pdf_and_enforces_permissions(self):
+        self.authenticate("ws_admin_a")
+        self.client_a1.contact_email = "ana.gomez@corporativonorte.gt"
+        self.client_a1.save(update_fields=["contact_email"])
+
+        create_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(is_urgent=True),
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        order_id = create_resp.data["id"]
+        order_number = create_resp.data["order_number"]
+
+        # Agregar ítems de trabajos / piezas de repuesto
+        self.client.post(
+            f"/api/workshop/orders/{order_id}/items/",
+            {
+                "description": "Diagnóstico electrónico en tarjeta madre",
+                "quantity": "1",
+                "unit_price": "390.00",
+            },
+            format="json",
+        )
+        self.client.post(
+            f"/api/workshop/orders/{order_id}/items/",
+            {
+                "description": "SSD NVMe 512GB Kingston",
+                "quantity": "1",
+                "unit_price": "450.00",
+            },
+            format="json",
+        )
+
+        # Marcar como entregada con firma de entrega
+        deliver_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {
+                "status": WorkshopOrder.Status.DELIVERED,
+                "notes": "Entrega satisfactoria al cliente.",
+                "delivered_to_name": "Ana Gómez",
+                "delivery_signature": make_base64_png(color=(0, 80, 140)),
+            },
+            format="json",
+        )
+        self.assertEqual(deliver_resp.status_code, status.HTTP_200_OK)
+
+        # GET /api/workshop/orders/{id}/pdf/ (inline por defecto)
+        pdf_resp = self.client.get(f"/api/workshop/orders/{order_id}/pdf/")
+        self.assertEqual(pdf_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertIn(
+            f'inline; filename="orden_taller_{order_number}.pdf"',
+            pdf_resp["Content-Disposition"],
+        )
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_resp.content), 1500)
+
+        # GET /api/workshop/orders/{id}/pdf/?download=1 -> attachment
+        dl_resp = self.client.get(f"/api/workshop/orders/{order_id}/pdf/?download=1")
+        self.assertEqual(dl_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(dl_resp["Content-Type"], "application/pdf")
+        self.assertIn(
+            f'attachment; filename="orden_taller_{order_number}.pdf"',
+            dl_resp["Content-Disposition"],
+        )
+
+        # Técnico de la misma organización puede visualizar/imprimir la boleta
+        self.authenticate("ws_tech_a2")
+        tech_pdf = self.client.get(f"/api/workshop/orders/{order_id}/pdf/")
+        self.assertEqual(tech_pdf.status_code, status.HTTP_200_OK)
+        self.assertEqual(tech_pdf["Content-Type"], "application/pdf")
+
+        # Otra organización recibe 404 (aislamiento multi-tenant)
+        self.authenticate("ws_admin_b")
+        other_org_pdf = self.client.get(f"/api/workshop/orders/{order_id}/pdf/")
+        self.assertEqual(other_org_pdf.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Sin autenticación recibe 401
+        self.client.credentials()
+        unauth_pdf = self.client.get(f"/api/workshop/orders/{order_id}/pdf/")
+        self.assertEqual(unauth_pdf.status_code, status.HTTP_401_UNAUTHORIZED)

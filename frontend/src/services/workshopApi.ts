@@ -243,3 +243,19 @@ export async function deleteWorkshopOrderPhoto(
     signal,
   });
 }
+
+// --- Boleta PDF ---
+
+export async function downloadWorkshopOrderPdf(
+  orderId: string,
+  options?: { download?: boolean; signal?: AbortSignal }
+): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/orders/${orderId}/pdf/`, {
+    baseURL: WORKSHOP_API_BASE_URL,
+    params: options?.download ? { download: '1' } : undefined,
+    responseType: 'blob',
+    timeout: 60000,
+    signal: options?.signal,
+  });
+  return data;
+}

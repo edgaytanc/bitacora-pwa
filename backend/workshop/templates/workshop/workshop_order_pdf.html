@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Orden #{{ order.order_number }} — {{ company.name }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 1.15cm 1.25cm 1.45cm 1.25cm;
+      @bottom-left {
+        content: "{{ company.name|escapejs }} · Orden de Taller #{{ order.order_number|escapejs }}";
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 7.5px;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Página " counter(page) " de " counter(pages);
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 7.5px;
+        color: #64748b;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+      font-size: 9.2px;
+      line-height: 1.38;
+      color: #1e293b;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* 1. Encabezado */
+    .doc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      border-bottom: 2.5px solid #0f172a;
+      padding-bottom: 9px;
+      margin-bottom: 10px;
+    }
+
+    .company-block {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      max-width: 63%;
+    }
+
+    .company-logo {
+      max-width: 66px;
+      max-height: 52px;
+      object-fit: contain;
+      border-radius: 4px;
+    }
+
+    .company-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 2px 0;
+      line-height: 1.18;
+    }
+
+    .company-tagline {
+      font-size: 8.2px;
+      font-weight: 600;
+      color: #0369a1;
+      margin: 0 0 3px 0;
+    }
+
+    .company-meta {
+      font-size: 8px;
+      color: #475569;
+      line-height: 1.35;
+    }
+
+    .order-box {
+      text-align: right;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 7px 11px;
+      min-width: 175px;
+    }
+
+    .order-box-label {
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #64748b;
+      margin-bottom: 2px;
+    }
+
+    .order-box-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #0369a1;
+      margin: 0 0 3px 0;
+      line-height: 1.15;
+    }
+
+    .order-box-date {
+      font-size: 8.2px;
+      color: #334155;
+      line-height: 1.35;
+    }
+
+    .badges-row {
+      margin-top: 5px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      font-size: 7.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .badge-status {
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+
+    .badge-urgent {
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+
+    /* Secciones */
+    .section {
+      margin-bottom: 9px;
+    }
+
+    .section-title {
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #0f172a;
+      background: #f1f5f9;
+      border-left: 3.5px solid #0284c7;
+      padding: 4px 8px;
+      margin: 0 0 6px 0;
+    }
+
+    /* 2. Bloque Cliente */
+    table.info-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.info-table th,
+    table.info-table td {
+      border: 1px solid #cbd5e1;
+      padding: 4.5px 7px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    table.info-table th {
+      background: #f8fafc;
+      color: #475569;
+      font-weight: 700;
+      font-size: 8.2px;
+      width: 15%;
+    }
+
+    table.info-table td {
+      color: #0f172a;
+      font-size: 8.8px;
+      width: 35%;
+    }
+
+    .pill-yes {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 8px;
+      font-weight: 700;
+      background: #dcfce7;
+      color: #166534;
+      border: 1px solid #bbf7d0;
+    }
+
+    .pill-urgent-yes {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 8px;
+      font-weight: 700;
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+
+    .pill-no {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 8px;
+      font-weight: 600;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+    }
+
+    /* 3. Bloque Equipo y Recepción (2 columnas) */
+    .two-col-grid {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .col-half {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .reception-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      background: #ffffff;
+      height: 100%;
+    }
+
+    table.compact-kv {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.compact-kv th,
+    table.compact-kv td {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 4px 7px;
+      vertical-align: top;
+      text-align: left;
+      font-size: 8.5px;
+    }
+
+    table.compact-kv tr:last-child th,
+    table.compact-kv tr:last-child td {
+      border-bottom: none;
+    }
+
+    table.compact-kv th {
+      background: #f8fafc;
+      color: #475569;
+      font-weight: 700;
+      width: 34%;
+    }
+
+    table.compact-kv td {
+      color: #0f172a;
+    }
+
+    .backup-notes-inline {
+      margin-top: 3px;
+      font-size: 8px;
+      color: #334155;
+      background: #f8fafc;
+      border-left: 2px solid #0284c7;
+      padding: 2px 5px;
+    }
+
+    .notes-stack {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .note-box {
+      padding: 5px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      flex: 1;
+    }
+
+    .note-box:last-child {
+      border-bottom: none;
+    }
+
+    .note-label {
+      font-size: 7.8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      color: #475569;
+      margin-bottom: 2px;
+    }
+
+    .note-body {
+      font-size: 8.5px;
+      color: #0f172a;
+      word-wrap: break-word;
+    }
+
+    .muted-empty {
+      color: #94a3b8;
+      font-style: italic;
+    }
+
+    /* 4. Tabla de Trabajos / Piezas de repuesto */
+    table.items-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    table.items-table th,
+    table.items-table td {
+      border: 1px solid #cbd5e1;
+      padding: 4.5px 7px;
+      vertical-align: middle;
+    }
+
+    table.items-table thead th {
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    table.items-table tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    .col-idx {
+      width: 6%;
+      text-align: center;
+      color: #64748b;
+    }
+
+    .col-desc {
+      width: 52%;
+      text-align: left;
+    }
+
+    .col-qty {
+      width: 12%;
+      text-align: center;
+    }
+
+    .col-price {
+      width: 15%;
+      text-align: right;
+    }
+
+    .col-total {
+      width: 15%;
+      text-align: right;
+      font-weight: 600;
+    }
+
+    table.items-table tfoot td {
+      background: #f1f5f9;
+      font-weight: 700;
+      font-size: 9.5px;
+      color: #0f172a;
+      border-top: 2px solid #0f172a;
+    }
+
+    .total-label-cell {
+      text-align: right;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .total-amount-cell {
+      text-align: right;
+      color: #0369a1;
+      font-size: 10.5px;
+    }
+
+    /* 5. Cláusulas y Tarifas */
+    .terms-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 5px;
+      background: #f8fafc;
+      padding: 6px 9px;
+      break-inside: avoid;
+    }
+
+    .rates-strip {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+
+    .rate-pill {
+      flex: 1;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 3.5px 6px;
+      font-size: 7.6px;
+      line-height: 1.28;
+    }
+
+    .rate-pill strong {
+      display: block;
+      color: #0f172a;
+      font-size: 7.8px;
+    }
+
+    .rate-pill span {
+      color: #0369a1;
+      font-weight: 700;
+    }
+
+    .clauses-list {
+      margin: 0;
+      padding-left: 14px;
+      font-size: 7.4px;
+      line-height: 1.32;
+      color: #334155;
+    }
+
+    .clauses-list li {
+      margin-bottom: 2px;
+    }
+
+    /* 6. Bloque de Entrega, Firmas y Código de Barras */
+    .delivery-section {
+      margin-top: 8px;
+      break-inside: avoid;
+    }
+
+    .delivery-meta {
+      margin-bottom: 7px;
+    }
+
+    .signatures-and-barcode {
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .signatures-row {
+      flex: 1;
+      display: flex;
+      gap: 8px;
+    }
+
+    .signature-card {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 5px;
+      padding: 6px 8px;
+      text-align: center;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .signature-canvas-area {
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+    }
+
+    .signature-canvas-area img {
+      max-width: 100%;
+      max-height: 50px;
+      object-fit: contain;
+    }
+
+    .signature-placeholder {
+      color: #94a3b8;
+      font-style: italic;
+      font-size: 7.8px;
+    }
+
+    .signature-line {
+      border-top: 1px solid #64748b;
+      padding-top: 3px;
+    }
+
+    .signature-name {
+      font-size: 8.3px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .signature-role {
+      font-size: 7.4px;
+      color: #64748b;
+    }
+
+    .barcode-card {
+      width: 176px;
+      flex-shrink: 0;
+      border: 1px solid #cbd5e1;
+      border-radius: 5px;
+      padding: 6px 6px 4px 6px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .barcode-card img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .barcode-caption {
+      font-size: 7px;
+      color: #64748b;
+      margin-top: 2px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .intake-sig-note {
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 7.5px;
+      color: #64748b;
+      border-top: 1px dashed #cbd5e1;
+      padding-top: 4px;
+    }
+
+    .intake-sig-mini {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .intake-sig-mini img {
+      max-height: 22px;
+      max-width: 80px;
+      object-fit: contain;
+      border: 1px solid #e2e8f0;
+      border-radius: 3px;
+      padding: 1px 3px;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <!-- 1. Encabezado -->
+  <header class="doc-header">
+    <div class="company-block">
+      {% if org_logo_uri %}
+        <img src="{{ org_logo_uri }}" alt="Logo {{ company.name }}" class="company-logo" />
+      {% endif %}
+      <div>
+        <h1 class="company-name">{{ company.name }}</h1>
+        {% if company.tagline %}
+          <p class="company-tagline">{{ company.tagline }}</p>
+        {% endif %}
+        <div class="company-meta">
+          {% if company.tax_id %}<div><strong>NIT / RFC:</strong> {{ company.tax_id }}</div>{% endif %}
+          {% if company.address %}<div>{{ company.address }}</div>{% endif %}
+          <div>
+            {% if company.phone %}Tel: {{ company.phone }}{% endif %}
+            {% if company.phone and company.email %} &middot; {% endif %}
+            {% if company.email %}{{ company.email }}{% endif %}
+            {% if company.website %} &middot; {{ company.website }}{% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="order-box">
+      <div class="order-box-label">Boleta de Taller</div>
+      <div class="order-box-title">Orden #{{ order.order_number }}</div>
+      <div class="order-box-date">
+        <div><strong>Fecha:</strong> {{ created_at_local|date:"d/m/Y H:i" }}</div>
+        <div><strong>Técnico:</strong> {{ technician_name }}</div>
+      </div>
+      <div class="badges-row">
+        <span class="badge badge-status">{{ order.get_status_display }}</span>
+        {% if order.is_urgent %}
+          <span class="badge badge-urgent">Celeridad</span>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <!-- 2. Bloque Cliente -->
+  <section class="section">
+    <h2 class="section-title">Datos del Cliente</h2>
+    <table class="info-table">
+      <tr>
+        <th>Nombre</th>
+        <td>
+          <strong>{{ client.name }}</strong>
+          {% if client.contact_name and client.contact_name != client.name %}
+            <div style="font-size: 8px; color: #475569;">Contacto: {{ client.contact_name }}</div>
+          {% endif %}
+        </td>
+        <th>Teléfono</th>
+        <td>{{ client.phone|default:"—" }}</td>
+      </tr>
+      <tr>
+        <th>Correo</th>
+        <td>{{ client.contact_email|default:"—" }}</td>
+        <th>Celeridad</th>
+        <td>
+          {% if order.is_urgent %}
+            <span class="pill-urgent-yes">Sí — Prioridad urgente</span>
+          {% else %}
+            <span class="pill-no">No</span>
+          {% endif %}
+        </td>
+      </tr>
+    </table>
+  </section>
+
+  <!-- 3. Bloque Equipo y Recepción (2 columnas) -->
+  <section class="section">
+    <h2 class="section-title">Equipo y Detalle de Recepción</h2>
+    <div class="two-col-grid">
+      <!-- Izquierda -->
+      <div class="col-half">
+        <div class="reception-card">
+          <table class="compact-kv">
+            <tr>
+              <th>Dispositivo</th>
+              <td><strong>{{ order.device_model }}</strong></td>
+            </tr>
+            <tr>
+              <th>S/N</th>
+              <td>{{ order.serial_number|default:"—" }}</td>
+            </tr>
+            <tr>
+              <th>Contraseña</th>
+              <td>{{ order.device_password|default:"No registrada" }}</td>
+            </tr>
+            <tr>
+              <th>Cargador</th>
+              <td>
+                {% if order.has_charger %}
+                  <span class="pill-yes">Sí</span>
+                {% else %}
+                  <span class="pill-no">No</span>
+                {% endif %}
+              </td>
+            </tr>
+            <tr>
+              <th>Maletín</th>
+              <td>
+                {% if order.has_bag %}
+                  <span class="pill-yes">Sí</span>
+                {% else %}
+                  <span class="pill-no">No</span>
+                {% endif %}
+              </td>
+            </tr>
+            <tr>
+              <th>Backup</th>
+              <td>
+                {% if order.requires_backup %}
+                  <span class="pill-yes">Sí</span>
+                  {% if order.backup_notes %}
+                    <div class="backup-notes-inline">{{ order.backup_notes|linebreaksbr }}</div>
+                  {% endif %}
+                {% else %}
+                  <span class="pill-no">No</span>
+                  {% if order.backup_notes %}
+                    <div class="backup-notes-inline">{{ order.backup_notes|linebreaksbr }}</div>
+                  {% endif %}
+                {% endif %}
+              </td>
+            </tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- Derecha -->
+      <div class="col-half">
+        <div class="reception-card">
+          <div class="notes-stack">
+            <div class="note-box">
+              <div class="note-label">Falla que reporta el cliente</div>
+              <div class="note-body">{{ order.reported_fault|linebreaksbr }}</div>
+            </div>
+            <div class="note-box">
+              <div class="note-label">Observaciones generales</div>
+              <div class="note-body">
+                {% if order.general_notes %}
+                  {{ order.general_notes|linebreaksbr }}
+                {% else %}
+                  <span class="muted-empty">Sin observaciones adicionales.</span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="note-box">
+              <div class="note-label">Estado físico del equipo</div>
+              <div class="note-body">
+                {% if order.physical_condition %}
+                  {{ order.physical_condition|linebreaksbr }}
+                {% else %}
+                  <span class="muted-empty">Sin daños físicos reportados al ingreso.</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Tabla de Trabajos / Piezas de repuesto -->
+  <section class="section">
+    <h2 class="section-title">Trabajos / Piezas de Repuesto</h2>
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th class="col-idx">#</th>
+          <th class="col-desc">Trabajos / Piezas de repuesto</th>
+          <th class="col-qty">Unidades</th>
+          <th class="col-price">Precio, {{ company.currency_symbol }}</th>
+          <th class="col-total">Total, {{ company.currency_symbol }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if items %}
+          {% for item in items %}
+          <tr>
+            <td class="col-idx">{{ item.index }}</td>
+            <td class="col-desc">{{ item.description }}</td>
+            <td class="col-qty">{{ item.quantity_display }}</td>
+            <td class="col-price">{{ item.unit_price_display }}</td>
+            <td class="col-total">{{ item.subtotal_display }}</td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="5" style="text-align: center; color: #64748b; font-style: italic; padding: 9px;">
+              Sin trabajos ni piezas de repuesto cotizadas aún (pendiente de diagnóstico).
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="4" class="total-label-cell">Total:</td>
+          <td class="total-amount-cell">{{ company.currency_symbol }} {{ total_display }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </section>
+
+  <!-- 5. Cláusulas y Tarifas -->
+  <section class="section">
+    <h2 class="section-title">{{ terms.title }}</h2>
+    <div class="terms-box">
+      <div class="rates-strip">
+        <div class="rate-pill">
+          <strong>Validez de cotización</strong>
+          <span>{{ terms.quote_validity_days }} días</span> calendario
+        </div>
+        <div class="rate-pill">
+          <strong>Almacenaje</strong>
+          <span>{{ terms.storage_fee_per_day }}/día</span> tras notificación
+        </div>
+        <div class="rate-pill">
+          <strong>Diagnóstico regular</strong>
+          <span>{{ terms.regular_diagnosis_fee }}</span> &middot; {{ terms.regular_diagnosis_days }}
+        </div>
+        <div class="rate-pill">
+          <strong>Diagnóstico electrónico</strong>
+          <span>{{ terms.electronic_diagnosis_fee }}</span> &middot; {{ terms.electronic_diagnosis_days }}
+        </div>
+      </div>
+      <ol class="clauses-list">
+        {% for clause in terms.clauses %}
+          <li>{{ clause }}</li>
+        {% endfor %}
+      </ol>
+    </div>
+  </section>
+
+  <!-- 6. Bloque de Entrega, Firmas y Código de Barras -->
+  <section class="delivery-section">
+    <h2 class="section-title">Entrega y Firmas de Conformidad</h2>
+
+    <div class="delivery-meta">
+      <table class="info-table">
+        <tr>
+          <th>Fecha de entrega</th>
+          <td>
+            {% if delivered_at_local %}
+              <strong>{{ delivered_at_local|date:"d/m/Y H:i" }}</strong>
+            {% else %}
+              <span class="muted-empty">Pendiente de entrega</span>
+            {% endif %}
+          </td>
+          <th>Nombre quien recibe</th>
+          <td>
+            {% if order.delivered_to_name %}
+              <strong>{{ order.delivered_to_name }}</strong>
+            {% else %}
+              <span class="muted-empty">___________________________</span>
+            {% endif %}
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="signatures-and-barcode">
+      <div class="signatures-row">
+        <!-- Firma del Técnico -->
+        <div class="signature-card">
+          <div class="signature-canvas-area">
+            <span class="signature-placeholder">Taller Interno &middot; {{ company.name }}</span>
+          </div>
+          <div class="signature-line">
+            <div class="signature-name">{{ technician_name }}</div>
+            <div class="signature-role">Firma del Técnico</div>
+          </div>
+        </div>
+
+        <!-- Firma del Cliente -->
+        <div class="signature-card">
+          <div class="signature-canvas-area">
+            {% if delivery_signature_uri %}
+              <img src="{{ delivery_signature_uri }}" alt="Firma de entrega del cliente" />
+            {% elif intake_signature_uri %}
+              <img src="{{ intake_signature_uri }}" alt="Firma de ingreso del cliente" />
+            {% else %}
+              <span class="signature-placeholder">Sin firma registrada</span>
+            {% endif %}
+          </div>
+          <div class="signature-line">
+            <div class="signature-name">
+              {% if order.delivered_to_name %}
+                {{ order.delivered_to_name }}
+              {% elif client.contact_name %}
+                {{ client.contact_name }}
+              {% else %}
+                {{ client.name }}
+              {% endif %}
+            </div>
+            <div class="signature-role">
+              {% if delivery_signature_uri %}
+                Firma del Cliente (Entrega)
+              {% elif intake_signature_uri %}
+                Firma del Cliente (Recepción)
+              {% else %}
+                Firma del Cliente
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Código de barras en la esquina inferior derecha -->
+      <div class="barcode-card">
+        <img src="{{ barcode_uri }}" alt="Código de barras {{ order.barcode_value }}" />
+        <div class="barcode-caption">Control interno</div>
+      </div>
+    </div>
+
+    <div class="intake-sig-note">
+      <div>
+        Generado el {{ generated_at|date:"d/m/Y H:i" }} &middot; Orden #{{ order.order_number }} &middot; Código {{ order.barcode_value }}
+      </div>
+      {% if intake_signature_uri and delivery_signature_uri %}
+        <div class="intake-sig-mini">
+          <span>Firma de ingreso registrada:</span>
+          <img src="{{ intake_signature_uri }}" alt="Firma de ingreso" />
+        </div>
+      {% endif %}
+    </div>
+  </section>
+</body>
+</html>

@@ -2,10 +2,19 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { DisplayPhotoItem } from '../../hooks/useLogDetail';
-import { PHOTO_TAG_LABELS } from '../../types';
+import { PHOTO_TAG_LABELS, type PhotoTag } from '../../types';
+
+export interface LightboxPhotoItem {
+  id: string;
+  url: string;
+  tag: PhotoTag | string;
+  tagLabel?: string;
+  caption: string;
+  uploaded?: boolean;
+}
 
 interface PhotoLightboxModalProps {
-  photos: DisplayPhotoItem[];
+  photos: Array<DisplayPhotoItem | LightboxPhotoItem>;
   activeIndex: number | null;
   returnFocusEl: HTMLElement | null;
   onClose: () => void;
@@ -69,6 +78,11 @@ export function PhotoLightboxModal({
 
   if (!isOpen || !activePhoto || activeIndex === null) return null;
 
+  const activeTagLabel =
+    ('tagLabel' in activePhoto && activePhoto.tagLabel) ||
+    PHOTO_TAG_LABELS[activePhoto.tag as PhotoTag] ||
+    String(activePhoto.tag);
+
   const handlePrev = () => {
     onChangeIndex((activeIndex - 1 + photos.length) % photos.length);
   };
@@ -93,7 +107,7 @@ export function PhotoLightboxModal({
         <div className="flex items-center justify-between gap-3 border-b border-rule bg-paper-2 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded border border-accent/30 bg-accent-soft px-2 py-0.5 font-medium text-accent">
-              {PHOTO_TAG_LABELS[activePhoto.tag]}
+              {activeTagLabel}
             </span>
             {activePhoto.uploaded === false && (
               <span className="rounded border border-rule-2 bg-paper-3 px-2 py-0.5 font-medium text-ink-2">
@@ -131,7 +145,7 @@ export function PhotoLightboxModal({
 
           <img
             src={activePhoto.url}
-            alt={activePhoto.caption || PHOTO_TAG_LABELS[activePhoto.tag]}
+            alt={activePhoto.caption || activeTagLabel}
             className="max-h-[68vh] w-full object-contain"
           />
 

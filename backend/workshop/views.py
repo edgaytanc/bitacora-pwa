@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -15,6 +16,7 @@ from .models import (
     WorkshopOrderPhoto,
     WorkshopStatusHistory,
 )
+from .pdf import render_workshop_order_pdf
 from .permissions import HasOrganization, IsWorkshopOrderAuthorized
 from .serializers import (
     WorkshopOrderDetailSerializer,
@@ -185,6 +187,23 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
         refreshed = self.get_queryset().get(pk=order.pk)
         output = WorkshopOrderDetailSerializer(refreshed, context={"request": request})
         return Response(output.data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"], url_path="pdf")
+    def pdf(self, request, pk=None):
+        """GET /api/workshop/orders/{id}/pdf/ — Genera la boleta imprimible tamaño carta."""
+        order = self.get_object()
+        pdf_bytes = render_workshop_order_pdf(
+            order, base_url=request.build_absolute_uri("/")
+        )
+        disposition = (
+            "attachment"
+            if request.query_params.get("download") in ("1", "true", "yes")
+            else "inline"
+        )
+        filename = f"orden_taller_{order.order_number}.pdf"
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
 
 
 class _NestedWorkshopOrderMixin:

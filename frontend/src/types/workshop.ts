@@ -56,6 +56,7 @@ export interface WorkshopOrder {
   client: string;
   client_name: string;
   client_phone: string;
+  client_email?: string;
   client_contact_name: string;
   assigned_technician: string | null;
   assigned_technician_name: string;

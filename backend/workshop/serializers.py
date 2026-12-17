@@ -115,6 +115,7 @@ class WorkshopOrderStatusUpdateSerializer(serializers.Serializer):
 class WorkshopOrderListSerializer(serializers.ModelSerializer):
     client_name = serializers.CharField(source="client.name", read_only=True)
     client_phone = serializers.CharField(source="client.phone", read_only=True)
+    client_email = serializers.CharField(source="client.contact_email", read_only=True)
     client_contact_name = serializers.CharField(
         source="client.contact_name", read_only=True
     )
@@ -135,6 +136,7 @@ class WorkshopOrderListSerializer(serializers.ModelSerializer):
             "client",
             "client_name",
             "client_phone",
+            "client_email",
             "client_contact_name",
             "assigned_technician",
             "assigned_technician_name",
@@ -203,6 +205,7 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
             "client",
             "client_name",
             "client_phone",
+            "client_email",
             "client_contact_name",
             "assigned_technician",
             "assigned_technician_name",
