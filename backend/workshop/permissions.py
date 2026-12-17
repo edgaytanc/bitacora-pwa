@@ -1,11 +1,17 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from logs.permissions import HasOrganization, is_org_admin, is_org_reception
+from logs.permissions import (
+    HasOrganization,
+    is_org_admin,
+    is_org_admin_or_reception,
+    is_org_reception,
+)
 
 __all__ = [
     "HasOrganization",
     "IsWorkshopOrderAuthorized",
     "is_org_admin",
+    "is_org_admin_or_reception",
     "is_org_reception",
 ]
 

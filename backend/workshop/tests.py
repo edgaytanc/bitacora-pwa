@@ -1,10 +1,12 @@
 import base64
+from datetime import timedelta
 from decimal import Decimal
 import io
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import render_to_string
 from django.test import override_settings
+from django.utils import timezone
 from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -962,3 +964,219 @@ class WorkshopAPITests(APITestCase):
         # Verificar que ambas órdenes siguen existiendo
         self.assertTrue(WorkshopOrder.objects.filter(pk=foreign_order.id).exists())
         self.assertTrue(WorkshopOrder.objects.filter(pk=own_order_id).exists())
+
+    def test_workshop_orders_summary_endpoint_by_role_and_tenant(self):
+        # 1. Sin autenticación -> 401
+        unauth = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 2. Usuario sin organización -> 403
+        self.authenticate("ws_orphan")
+        orphan = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(orphan.status_code, status.HTTP_403_FORBIDDEN)
+
+        reception_a = User.objects.create_user(
+            username="ws_reception_summary",
+            password="password123",
+            first_name="Clara",
+            last_name="Mostrador",
+            organization=self.org_a,
+            role=User.Role.RECEPTION,
+        )
+
+        now_local = timezone.localtime(timezone.now())
+        current_month_start = now_local.replace(
+            day=1, hour=0, minute=0, second=0, microsecond=0
+        )
+        previous_month_dt = current_month_start - timedelta(days=5)
+
+        # Org A — Órdenes activas (4 en total: 1 NEW, 1 IN_PROGRESS, 1 PENDING_APPROVAL, 1 READY_FOR_DELIVERY)
+        # tech_a1 tiene: NEW (urgente, Q 150.00), READY_FOR_DELIVERY (no urgente, Q 425.50), DELIVERED mes actual (Q 800.00), DELIVERED mes anterior (Q 999.00)
+        # tech_a2 tiene: IN_PROGRESS (urgente, Q 300.00), CANCELLED (urgente, Q 500.00 - no debe contar como activa ni urgente)
+        # sin asignar: PENDING_APPROVAL (no urgente, Q 200.00), DELIVERED mes actual (urgente, Q 450.25 - no debe contar como urgente activa)
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            status=WorkshopOrder.Status.NEW,
+            is_urgent=True,
+            device_model="Dell Latitude 7420",
+            reported_fault="No enciende",
+            total_amount=Decimal("150.00"),
+            created_by=self.admin_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a2,
+            status=WorkshopOrder.Status.IN_PROGRESS,
+            is_urgent=True,
+            device_model="MacBook Pro M2",
+            reported_fault="Pantalla sin imagen",
+            total_amount=Decimal("300.00"),
+            created_by=self.admin_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a2,
+            assigned_technician=None,
+            status=WorkshopOrder.Status.PENDING_APPROVAL,
+            is_urgent=False,
+            device_model="HP EliteBook 840",
+            reported_fault="Cotización teclado",
+            total_amount=Decimal("200.00"),
+            created_by=reception_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            status=WorkshopOrder.Status.READY_FOR_DELIVERY,
+            is_urgent=False,
+            device_model="Lenovo ThinkPad T14",
+            reported_fault="Cambio de SSD",
+            total_amount=Decimal("425.50"),
+            created_by=self.admin_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            status=WorkshopOrder.Status.DELIVERED,
+            is_urgent=False,
+            device_model="Asus VivoBook 15",
+            reported_fault="Mantenimiento general",
+            total_amount=Decimal("800.00"),
+            delivered_at=now_local,
+            created_by=self.admin_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a2,
+            assigned_technician=None,
+            status=WorkshopOrder.Status.DELIVERED,
+            is_urgent=True,
+            device_model="iMac 24",
+            reported_fault="Fuente de poder",
+            total_amount=Decimal("450.25"),
+            delivered_at=now_local,
+            created_by=reception_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            status=WorkshopOrder.Status.DELIVERED,
+            is_urgent=True,
+            device_model="Dell XPS 13",
+            reported_fault="Entregado mes pasado",
+            total_amount=Decimal("999.00"),
+            delivered_at=previous_month_dt,
+            created_by=self.admin_a,
+        )
+        WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a2,
+            assigned_technician=self.tech_a2,
+            status=WorkshopOrder.Status.CANCELLED,
+            is_urgent=True,
+            device_model="Acer Nitro 5",
+            reported_fault="Cliente rechazó cotización",
+            total_amount=Decimal("500.00"),
+            created_by=self.admin_a,
+        )
+
+        # Org B — Orden aislada en otro tenant
+        WorkshopOrder.objects.create(
+            organization=self.org_b,
+            client=self.client_b,
+            assigned_technician=None,
+            status=WorkshopOrder.Status.NEW,
+            is_urgent=True,
+            device_model="ThinkPad X1 Carbon",
+            reported_fault="Aislamiento tenant B",
+            total_amount=Decimal("1200.00"),
+            created_by=self.admin_b,
+        )
+
+        # 3. ADMIN en Org A ve el resumen consolidado de toda su organización
+        self.authenticate("ws_admin_a")
+        admin_resp = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(admin_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            admin_resp.data,
+            {
+                "active_count": 4,
+                "new_count": 1,
+                "in_progress_count": 1,
+                "pending_approval_count": 1,
+                "ready_for_delivery_count": 1,
+                "urgent_active_count": 2,
+                "delivered_this_month_count": 2,
+                "active_total_amount": "1075.50",
+                "delivered_this_month_amount": "1250.25",
+            },
+        )
+
+        # 4. RECEPTION en Org A ve el mismo resumen organizacional
+        self.authenticate("ws_reception_summary")
+        reception_resp = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(reception_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(reception_resp.data, admin_resp.data)
+
+        # 5. TECHNICIAN (tech_a1) ve únicamente sus órdenes asignadas
+        self.authenticate("ws_tech_a1")
+        tech1_resp = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(tech1_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            tech1_resp.data,
+            {
+                "active_count": 2,
+                "new_count": 1,
+                "in_progress_count": 0,
+                "pending_approval_count": 0,
+                "ready_for_delivery_count": 1,
+                "urgent_active_count": 1,
+                "delivered_this_month_count": 1,
+                "active_total_amount": "575.50",
+                "delivered_this_month_amount": "800.00",
+            },
+        )
+
+        # 6. TECHNICIAN (tech_a2) ve únicamente sus órdenes asignadas (sin contar CANCELLED)
+        self.authenticate("ws_tech_a2")
+        tech2_resp = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(tech2_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            tech2_resp.data,
+            {
+                "active_count": 1,
+                "new_count": 0,
+                "in_progress_count": 1,
+                "pending_approval_count": 0,
+                "ready_for_delivery_count": 0,
+                "urgent_active_count": 1,
+                "delivered_this_month_count": 0,
+                "active_total_amount": "300.00",
+                "delivered_this_month_amount": "0.00",
+            },
+        )
+
+        # 7. Aislamiento multi-tenant: ADMIN de Org B solo ve su propia orden
+        self.authenticate("ws_admin_b")
+        org_b_resp = self.client.get("/api/workshop/orders/summary/")
+        self.assertEqual(org_b_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            org_b_resp.data,
+            {
+                "active_count": 1,
+                "new_count": 1,
+                "in_progress_count": 0,
+                "pending_approval_count": 0,
+                "ready_for_delivery_count": 0,
+                "urgent_active_count": 1,
+                "delivered_this_month_count": 0,
+                "active_total_amount": "1200.00",
+                "delivered_this_month_amount": "0.00",
+            },
+        )

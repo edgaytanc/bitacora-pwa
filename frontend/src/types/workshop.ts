@@ -116,6 +116,18 @@ export interface WorkshopOrderFilters {
   page?: number;
 }
 
+export interface WorkshopSummary {
+  active_count: number;
+  new_count: number;
+  in_progress_count: number;
+  pending_approval_count: number;
+  ready_for_delivery_count: number;
+  urgent_active_count: number;
+  delivered_this_month_count: number;
+  active_total_amount: string;
+  delivered_this_month_amount: string;
+}
+
 export interface CreateWorkshopOrderPayload {
   client: string;
   assigned_technician?: string | null;

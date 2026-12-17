@@ -1,6 +1,8 @@
+from decimal import Decimal, ROUND_HALF_UP
 import uuid
 
 from django.db import transaction
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -17,7 +19,11 @@ from .models import (
     WorkshopStatusHistory,
 )
 from .pdf import render_workshop_order_pdf
-from .permissions import HasOrganization, IsWorkshopOrderAuthorized
+from .permissions import (
+    HasOrganization,
+    IsWorkshopOrderAuthorized,
+    is_org_admin_or_reception,
+)
 from .serializers import (
     WorkshopOrderDetailSerializer,
     WorkshopOrderItemSerializer,
@@ -77,11 +83,13 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = (
-            WorkshopOrder.objects.filter(organization=user.organization)
-            .select_related("client", "assigned_technician", "created_by", "organization")
-            .prefetch_related("photos", "items", "status_history__changed_by")
-        )
+        base_qs = WorkshopOrder.objects.filter(organization=user.organization)
+        if self.action == "summary":
+            return base_qs
+
+        qs = base_qs.select_related(
+            "client", "assigned_technician", "created_by", "organization"
+        ).prefetch_related("photos", "items", "status_history__changed_by")
 
         status_param = self.request.query_params.get("status")
         if status_param:
@@ -108,6 +116,79 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
             qs = qs.filter(is_urgent=is_urgent)
 
         return qs
+
+    @action(detail=False, methods=["get"], url_path="summary")
+    def summary(self, request):
+        """GET /api/workshop/orders/summary/ — Resumen ligero agregado de Taller Interno."""
+        qs = self.get_queryset()
+        if not is_org_admin_or_reception(request.user):
+            qs = qs.filter(assigned_technician=request.user)
+
+        active_statuses = [
+            WorkshopOrder.Status.NEW,
+            WorkshopOrder.Status.IN_PROGRESS,
+            WorkshopOrder.Status.PENDING_APPROVAL,
+            WorkshopOrder.Status.READY_FOR_DELIVERY,
+        ]
+        active_q = Q(status__in=active_statuses)
+
+        now_local = timezone.localtime(timezone.now())
+        month_start = now_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        if now_local.month == 12:
+            next_month_start = month_start.replace(year=now_local.year + 1, month=1)
+        else:
+            next_month_start = month_start.replace(month=now_local.month + 1)
+
+        delivered_this_month_q = Q(status=WorkshopOrder.Status.DELIVERED) & (
+            Q(delivered_at__gte=month_start, delivered_at__lt=next_month_start)
+            | Q(
+                delivered_at__isnull=True,
+                updated_at__gte=month_start,
+                updated_at__lt=next_month_start,
+            )
+        )
+
+        totals = qs.aggregate(
+            active_count=Count("id", filter=active_q),
+            new_count=Count("id", filter=Q(status=WorkshopOrder.Status.NEW)),
+            in_progress_count=Count(
+                "id", filter=Q(status=WorkshopOrder.Status.IN_PROGRESS)
+            ),
+            pending_approval_count=Count(
+                "id", filter=Q(status=WorkshopOrder.Status.PENDING_APPROVAL)
+            ),
+            ready_for_delivery_count=Count(
+                "id", filter=Q(status=WorkshopOrder.Status.READY_FOR_DELIVERY)
+            ),
+            urgent_active_count=Count("id", filter=active_q & Q(is_urgent=True)),
+            delivered_this_month_count=Count("id", filter=delivered_this_month_q),
+            active_total_amount=Sum("total_amount", filter=active_q),
+            delivered_this_month_amount=Sum(
+                "total_amount", filter=delivered_this_month_q
+            ),
+        )
+
+        active_total = Decimal(
+            totals["active_total_amount"] or Decimal("0.00")
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        delivered_month_total = Decimal(
+            totals["delivered_this_month_amount"] or Decimal("0.00")
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        return Response(
+            {
+                "active_count": totals["active_count"] or 0,
+                "new_count": totals["new_count"] or 0,
+                "in_progress_count": totals["in_progress_count"] or 0,
+                "pending_approval_count": totals["pending_approval_count"] or 0,
+                "ready_for_delivery_count": totals["ready_for_delivery_count"] or 0,
+                "urgent_active_count": totals["urgent_active_count"] or 0,
+                "delivered_this_month_count": totals["delivered_this_month_count"] or 0,
+                "active_total_amount": f"{active_total:.2f}",
+                "delivered_this_month_amount": f"{delivered_month_total:.2f}",
+            },
+            status=status.HTTP_200_OK,
+        )
 
     def perform_create(self, serializer):
         serializer.save(

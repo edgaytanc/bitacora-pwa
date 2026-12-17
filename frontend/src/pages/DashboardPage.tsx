@@ -9,6 +9,7 @@ import { ServiceLogList } from '../features/dashboard/ServiceLogList';
 import { ServiceLogTimeline } from '../features/dashboard/ServiceLogTimeline';
 import { SyncQueueAlert } from '../features/dashboard/SyncQueueAlert';
 import { TechnicianActivityPanel } from '../features/dashboard/TechnicianActivityPanel';
+import { WorkshopSummaryWidget } from '../features/dashboard/WorkshopSummaryWidget';
 import { useDashboardData } from '../features/dashboard/useDashboardData';
 
 export function DashboardPage() {
@@ -68,6 +69,8 @@ export function DashboardPage() {
           onOpenSyncDrawer={d.openSyncDrawer}
         />
       )}
+
+      <WorkshopSummaryWidget isAdmin={d.isAdmin} isOnline={d.isOnline} />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         <section className={`min-w-0 space-y-4 ${d.isAdmin ? 'xl:col-span-8' : 'xl:col-span-12'}`}>

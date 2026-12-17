@@ -11,6 +11,7 @@ import type {
   WorkshopOrderFilters,
   WorkshopOrderItem,
   WorkshopOrderPhoto,
+  WorkshopSummary,
 } from '../types/workshop';
 import { API_BASE_URL, api } from './api';
 
@@ -60,6 +61,16 @@ function buildOrderParams(filters?: WorkshopOrderFilters): Record<string, string
 }
 
 // --- Órdenes de Taller ---
+
+export async function fetchWorkshopSummary(
+  signal?: AbortSignal
+): Promise<WorkshopSummary> {
+  const { data } = await api.get<WorkshopSummary>('/orders/summary/', {
+    baseURL: WORKSHOP_API_BASE_URL,
+    signal,
+  });
+  return data;
+}
 
 export async function fetchWorkshopOrders(
   filters?: WorkshopOrderFilters,
