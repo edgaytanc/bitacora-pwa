@@ -1,0 +1,590 @@
+import base64
+from decimal import Decimal
+import io
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from PIL import Image
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from logs.models import Client, Organization, User
+from workshop.models import (
+    WorkshopOrder,
+    WorkshopOrderItem,
+    WorkshopOrderPhoto,
+    WorkshopStatusHistory,
+)
+
+
+def make_test_image(name="photo.png", fmt="PNG", color=(30, 110, 200)):
+    buf = io.BytesIO()
+    img = Image.new("RGB", (64, 64), color=color)
+    img.save(buf, format=fmt)
+    buf.seek(0)
+    return SimpleUploadedFile(name, buf.read(), content_type=f"image/{fmt.lower()}")
+
+
+def make_base64_png(color=(15, 23, 42)):
+    buf = io.BytesIO()
+    img = Image.new("RGB", (64, 32), color=color)
+    img.save(buf, format="PNG")
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
+@override_settings(MEDIA_ROOT="/tmp/trazix_workshop_test_media")
+class WorkshopAPITests(APITestCase):
+    def setUp(self):
+        self.org_a = Organization.objects.create(name="Taller Central Alpha")
+        self.org_b = Organization.objects.create(name="Taller Externo Beta")
+
+        self.admin_a = User.objects.create_user(
+            username="ws_admin_a",
+            password="password123",
+            first_name="Laura",
+            last_name="Admin",
+            organization=self.org_a,
+            role=User.Role.ADMIN,
+        )
+        self.tech_a1 = User.objects.create_user(
+            username="ws_tech_a1",
+            password="password123",
+            first_name="Carlos",
+            last_name="Tecnico",
+            organization=self.org_a,
+            role=User.Role.TECHNICIAN,
+        )
+        self.tech_a2 = User.objects.create_user(
+            username="ws_tech_a2",
+            password="password123",
+            first_name="Miguel",
+            last_name="Soporte",
+            organization=self.org_a,
+            role=User.Role.TECHNICIAN,
+        )
+        self.admin_b = User.objects.create_user(
+            username="ws_admin_b",
+            password="password123",
+            organization=self.org_b,
+            role=User.Role.ADMIN,
+        )
+        self.orphan_user = User.objects.create_user(
+            username="ws_orphan",
+            password="password123",
+            organization=None,
+            role=User.Role.TECHNICIAN,
+        )
+
+        self.client_a1 = Client.objects.create(
+            organization=self.org_a,
+            name="Corporativo Norte S.A.",
+            contact_name="Ana Gómez",
+            phone="555-0101",
+        )
+        self.client_a2 = Client.objects.create(
+            organization=self.org_a,
+            name="Logística del Sur",
+            contact_name="Pedro Ruiz",
+            phone="555-0202",
+        )
+        self.client_b = Client.objects.create(
+            organization=self.org_b,
+            name="Cliente Org Beta",
+        )
+
+    def authenticate(self, username, password="password123"):
+        resp = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": username, "password": password},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {resp.data['access']}")
+        return resp.data
+
+    def _create_order_payload(self, **overrides):
+        payload = {
+            "client": str(self.client_a1.id),
+            "assigned_technician": str(self.tech_a1.id),
+            "is_urgent": False,
+            "device_model": "Dell Latitude 5430",
+            "serial_number": "SN-DELL-99881",
+            "device_password": "1234",
+            "has_charger": True,
+            "has_bag": False,
+            "requires_backup": True,
+            "backup_notes": "Respaldar carpeta Documentos y Escritorio",
+            "reported_fault": "No enciende al presionar botón de poder.",
+            "physical_condition": "Rayones leves en tapa superior.",
+            "general_notes": "Cliente solicita cotización antes de cambiar tarjeta madre.",
+            "intake_signature": make_base64_png(),
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_create_order_and_automatic_correlative_and_barcode(self):
+        self.authenticate("ws_admin_a")
+
+        resp1 = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(is_urgent=True),
+            format="json",
+        )
+        self.assertEqual(resp1.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp1.data["order_number"], "A1001")
+        self.assertEqual(resp1.data["barcode_value"], "TRX-A1001")
+        self.assertEqual(resp1.data["status"], WorkshopOrder.Status.NEW)
+        self.assertTrue(resp1.data["is_urgent"])
+        self.assertEqual(Decimal(resp1.data["total_amount"]), Decimal("0.00"))
+        self.assertEqual(str(resp1.data["created_by"]), str(self.admin_a.id))
+        self.assertTrue(bool(resp1.data["intake_signature"]))
+
+        resp2 = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(
+                client=str(self.client_a2.id),
+                device_model="MacBook Pro 14 M3",
+                serial_number="SN-APL-44221",
+                intake_signature=None,
+            ),
+            format="json",
+        )
+        self.assertEqual(resp2.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp2.data["order_number"], "A1002")
+        self.assertEqual(resp2.data["barcode_value"], "TRX-A1002")
+        self.assertNotEqual(resp1.data["barcode_value"], resp2.data["barcode_value"])
+
+        # Tercer orden verificando secuencia continua
+        resp3 = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(
+                device_model="HP ProBook 450 G9",
+                serial_number="SN-HP-77112",
+                intake_signature=None,
+            ),
+            format="json",
+        )
+        self.assertEqual(resp3.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resp3.data["order_number"], "A1003")
+        self.assertEqual(resp3.data["barcode_value"], "TRX-A1003")
+
+    def test_status_change_creates_history_and_handles_delivery(self):
+        self.authenticate("ws_admin_a")
+        create_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(intake_signature=None),
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        order_id = create_resp.data["id"]
+
+        # Cambio a IN_PROGRESS por el técnico asignado
+        self.authenticate("ws_tech_a1")
+        status_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {
+                "status": WorkshopOrder.Status.IN_PROGRESS,
+                "notes": "Iniciando diagnóstico de placa base.",
+            },
+            format="json",
+        )
+        self.assertEqual(status_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(status_resp.data["status"], WorkshopOrder.Status.IN_PROGRESS)
+        self.assertEqual(len(status_resp.data["status_history"]), 1)
+        history_entry = status_resp.data["status_history"][0]
+        self.assertEqual(history_entry["from_status"], WorkshopOrder.Status.NEW)
+        self.assertEqual(history_entry["to_status"], WorkshopOrder.Status.IN_PROGRESS)
+        self.assertEqual(str(history_entry["changed_by"]), str(self.tech_a1.id))
+        self.assertEqual(history_entry["notes"], "Iniciando diagnóstico de placa base.")
+
+        # Intento repetido al mismo estado falla con 400
+        dup_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {"status": WorkshopOrder.Status.IN_PROGRESS, "notes": "Duplicado"},
+            format="json",
+        )
+        self.assertEqual(dup_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            WorkshopStatusHistory.objects.filter(order_id=order_id).count(), 1
+        )
+
+        # Transición a DELIVERED con firma y nombre de recepción
+        deliver_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {
+                "status": WorkshopOrder.Status.DELIVERED,
+                "notes": "Equipo entregado funcionando al 100%.",
+                "delivered_to_name": "Ana Gómez",
+                "delivery_signature": make_base64_png(),
+            },
+            format="json",
+        )
+        self.assertEqual(deliver_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(deliver_resp.data["status"], WorkshopOrder.Status.DELIVERED)
+        self.assertEqual(deliver_resp.data["delivered_to_name"], "Ana Gómez")
+        self.assertIsNotNone(deliver_resp.data["delivered_at"])
+        self.assertTrue(bool(deliver_resp.data["delivery_signature"]))
+        self.assertEqual(
+            WorkshopStatusHistory.objects.filter(order_id=order_id).count(), 2
+        )
+
+    def test_items_crud_recalculates_total_amount(self):
+        self.authenticate("ws_admin_a")
+        order_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(intake_signature=None),
+            format="json",
+        )
+        order_id = order_resp.data["id"]
+
+        # POST ítem 1: 2 x 450.50 = 901.00
+        item1_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/items/",
+            {
+                "description": "Memoria RAM 16GB DDR4",
+                "quantity": "2.00",
+                "unit_price": "450.50",
+            },
+            format="json",
+        )
+        self.assertEqual(item1_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(item1_resp.data["subtotal"]), Decimal("901.00"))
+        item1_id = item1_resp.data["id"]
+
+        order = WorkshopOrder.objects.get(pk=order_id)
+        self.assertEqual(order.total_amount, Decimal("901.00"))
+
+        # POST ítem 2: 1 x 350.00 = 350.00 -> Total 1251.00
+        item2_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/items/",
+            {
+                "description": "Mano de obra mantenimiento preventivo",
+                "quantity": "1",
+                "unit_price": "350.00",
+            },
+            format="json",
+        )
+        self.assertEqual(item2_resp.status_code, status.HTTP_201_CREATED)
+        item2_id = item2_resp.data["id"]
+        order.refresh_from_db()
+        self.assertEqual(order.total_amount, Decimal("1251.00"))
+
+        # PATCH ítem 1 vía URL con item_id: quantity 3 x 450.50 = 1351.50 -> Total 1701.50
+        patch1_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/items/{item1_id}/",
+            {"quantity": "3"},
+            format="json",
+        )
+        self.assertEqual(patch1_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(patch1_resp.data["subtotal"]), Decimal("1351.50"))
+        order.refresh_from_db()
+        self.assertEqual(order.total_amount, Decimal("1701.50"))
+
+        # PATCH ítem 2 vía /items/ pasando id en el body: unit_price 500.00 -> Total 1851.50
+        patch2_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/items/",
+            {"id": item2_id, "unit_price": "500.00"},
+            format="json",
+        )
+        self.assertEqual(patch2_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(patch2_resp.data["subtotal"]), Decimal("500.00"))
+        order.refresh_from_db()
+        self.assertEqual(order.total_amount, Decimal("1851.50"))
+
+        # DELETE ítem 1 vía URL con item_id -> Total 500.00
+        del1_resp = self.client.delete(
+            f"/api/workshop/orders/{order_id}/items/{item1_id}/"
+        )
+        self.assertEqual(del1_resp.status_code, status.HTTP_204_NO_CONTENT)
+        order.refresh_from_db()
+        self.assertEqual(order.total_amount, Decimal("500.00"))
+
+        # DELETE ítem 2 vía /items/ pasando id en body -> Total 0.00
+        del2_resp = self.client.delete(
+            f"/api/workshop/orders/{order_id}/items/",
+            {"id": item2_id},
+            format="json",
+        )
+        self.assertEqual(del2_resp.status_code, status.HTTP_204_NO_CONTENT)
+        order.refresh_from_db()
+        self.assertEqual(order.total_amount, Decimal("0.00"))
+
+        # Validación de cantidad / precio inválido
+        bad_item_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/items/",
+            {"description": "Inválido", "quantity": "0", "unit_price": "-10.00"},
+            format="json",
+        )
+        self.assertEqual(bad_item_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_photos_upload_delete_and_cover_photo_in_kanban_list(self):
+        self.authenticate("ws_admin_a")
+        order_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(intake_signature=None),
+            format="json",
+        )
+        order_id = order_resp.data["id"]
+
+        # Sin fotos INTAKE -> cover_photo es None
+        list_resp = self.client.get("/api/workshop/orders/")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertIsNone(list_resp.data["results"][0]["cover_photo"])
+
+        # Subir primero una foto DIAGNOSIS -> cover_photo sigue siendo None
+        diag_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/photos/",
+            {
+                "image": make_test_image("diag.png"),
+                "photo_type": WorkshopOrderPhoto.PhotoType.DIAGNOSIS,
+                "caption": "Placa abierta",
+            },
+            format="multipart",
+        )
+        self.assertEqual(diag_resp.status_code, status.HTTP_201_CREATED)
+        list_resp = self.client.get("/api/workshop/orders/")
+        self.assertIsNone(list_resp.data["results"][0]["cover_photo"])
+
+        # Subir dos fotos INTAKE -> cover_photo debe ser la primera INTAKE
+        intake1_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/photos/",
+            {
+                "image": make_test_image("intake1.png"),
+                "photo_type": WorkshopOrderPhoto.PhotoType.INTAKE,
+                "caption": "Vista frontal recepción",
+            },
+            format="multipart",
+        )
+        self.assertEqual(intake1_resp.status_code, status.HTTP_201_CREATED)
+        intake1_id = intake1_resp.data["id"]
+
+        intake2_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/photos/",
+            {
+                "image": make_test_image("intake2.png"),
+                "photo_type": WorkshopOrderPhoto.PhotoType.INTAKE,
+                "caption": "Vista trasera recepción",
+            },
+            format="multipart",
+        )
+        self.assertEqual(intake2_resp.status_code, status.HTTP_201_CREATED)
+        intake2_id = intake2_resp.data["id"]
+
+        list_resp = self.client.get("/api/workshop/orders/")
+        cover_url = list_resp.data["results"][0]["cover_photo"]
+        self.assertIsNotNone(cover_url)
+        self.assertIn(intake1_id, cover_url)
+
+        # Al eliminar la primera INTAKE, cover_photo pasa a la segunda INTAKE
+        del_photo_resp = self.client.delete(
+            f"/api/workshop/orders/{order_id}/photos/{intake1_id}/"
+        )
+        self.assertEqual(del_photo_resp.status_code, status.HTTP_204_NO_CONTENT)
+
+        list_resp = self.client.get("/api/workshop/orders/")
+        cover_url_2 = list_resp.data["results"][0]["cover_photo"]
+        self.assertIsNotNone(cover_url_2)
+        self.assertIn(intake2_id, cover_url_2)
+
+        # Eliminar la segunda foto vía /photos/ pasando id en body
+        del_photo2_resp = self.client.delete(
+            f"/api/workshop/orders/{order_id}/photos/",
+            {"id": intake2_id},
+            format="json",
+        )
+        self.assertEqual(del_photo2_resp.status_code, status.HTTP_204_NO_CONTENT)
+        list_resp = self.client.get("/api/workshop/orders/")
+        self.assertIsNone(list_resp.data["results"][0]["cover_photo"])
+
+    def test_filters_and_search_on_orders_list(self):
+        self.authenticate("ws_admin_a")
+        o1 = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            status=WorkshopOrder.Status.NEW,
+            is_urgent=True,
+            device_model="Lenovo ThinkPad X1",
+            serial_number="SN-LEN-001",
+            reported_fault="Pantalla parpadea",
+            created_by=self.admin_a,
+        )
+        o2 = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a2,
+            assigned_technician=self.tech_a2,
+            status=WorkshopOrder.Status.IN_PROGRESS,
+            is_urgent=False,
+            device_model="Asus ZenBook 14",
+            serial_number="SN-ASU-777",
+            reported_fault="Batería hinchada",
+            created_by=self.admin_a,
+        )
+        o3 = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=None,
+            status=WorkshopOrder.Status.READY_FOR_DELIVERY,
+            is_urgent=False,
+            device_model="iMac 24",
+            serial_number="SN-MAC-555",
+            reported_fault="Actualización SSD",
+            created_by=self.admin_a,
+        )
+
+        # Filtro por status
+        r = self.client.get("/api/workshop/orders/?status=IN_PROGRESS")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o2.id))
+
+        # Filtro por assigned_technician UUID
+        r = self.client.get(f"/api/workshop/orders/?assigned_technician={self.tech_a1.id}")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o1.id))
+
+        # Filtro por assigned_technician=unassigned
+        r = self.client.get("/api/workshop/orders/?assigned_technician=unassigned")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o3.id))
+
+        # Filtro por is_urgent
+        r = self.client.get("/api/workshop/orders/?is_urgent=true")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o1.id))
+
+        # Búsqueda por order_number
+        r = self.client.get(f"/api/workshop/orders/?search={o2.order_number}")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o2.id))
+
+        # Búsqueda por client__name
+        r = self.client.get("/api/workshop/orders/?search=Logística")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o2.id))
+
+        # Búsqueda por device_model
+        r = self.client.get("/api/workshop/orders/?search=ThinkPad")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o1.id))
+
+        # Búsqueda por serial_number
+        r = self.client.get("/api/workshop/orders/?search=SN-MAC-555")
+        self.assertEqual(r.data["count"], 1)
+        self.assertEqual(r.data["results"][0]["id"], str(o3.id))
+
+    def test_permissions_roles_and_multi_tenant_isolation(self):
+        # 1. Sin autenticación -> 401
+        unauth = self.client.get("/api/workshop/orders/")
+        self.assertEqual(unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 2. Usuario sin organización -> 403
+        self.authenticate("ws_orphan")
+        orphan_resp = self.client.get("/api/workshop/orders/")
+        self.assertEqual(orphan_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Creamos orden en Org A asignada a tech_a1 (creada por admin_a)
+        order_a = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            assigned_technician=self.tech_a1,
+            device_model="MacBook Air M2",
+            serial_number="SN-MBA-100",
+            reported_fault="Teclado no responde",
+            created_by=self.admin_a,
+        )
+
+        # 3. Otro tenant (Org B) no ve ni puede acceder a órdenes de Org A
+        self.authenticate("ws_admin_b")
+        list_b = self.client.get("/api/workshop/orders/")
+        self.assertEqual(list_b.status_code, status.HTTP_200_OK)
+        self.assertEqual(list_b.data["count"], 0)
+
+        detail_b = self.client.get(f"/api/workshop/orders/{order_a.id}/")
+        self.assertEqual(detail_b.status_code, status.HTTP_404_NOT_FOUND)
+
+        status_b = self.client.patch(
+            f"/api/workshop/orders/{order_a.id}/status/",
+            {"status": WorkshopOrder.Status.IN_PROGRESS},
+            format="json",
+        )
+        self.assertEqual(status_b.status_code, status.HTTP_404_NOT_FOUND)
+
+        item_b = self.client.post(
+            f"/api/workshop/orders/{order_a.id}/items/",
+            {"description": "Intruso", "quantity": "1", "unit_price": "100"},
+            format="json",
+        )
+        self.assertEqual(item_b.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Org B tampoco puede crear orden con cliente de Org A
+        cross_client = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(
+                client=str(self.client_a1.id),
+                assigned_technician=None,
+                intake_signature=None,
+            ),
+            format="json",
+        )
+        self.assertEqual(cross_client.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. Técnico ajeno (tech_a2) puede ver la orden en su org, pero NO modificarla ni eliminarla
+        self.authenticate("ws_tech_a2")
+        get_a2 = self.client.get(f"/api/workshop/orders/{order_a.id}/")
+        self.assertEqual(get_a2.status_code, status.HTTP_200_OK)
+
+        patch_a2 = self.client.patch(
+            f"/api/workshop/orders/{order_a.id}/",
+            {"general_notes": "Intento no autorizado"},
+            format="json",
+        )
+        self.assertEqual(patch_a2.status_code, status.HTTP_403_FORBIDDEN)
+
+        status_a2 = self.client.patch(
+            f"/api/workshop/orders/{order_a.id}/status/",
+            {"status": WorkshopOrder.Status.IN_PROGRESS},
+            format="json",
+        )
+        self.assertEqual(status_a2.status_code, status.HTTP_403_FORBIDDEN)
+
+        item_a2 = self.client.post(
+            f"/api/workshop/orders/{order_a.id}/items/",
+            {"description": "Pieza no autorizada", "quantity": "1", "unit_price": "50"},
+            format="json",
+        )
+        self.assertEqual(item_a2.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 5. Técnico asignado (tech_a1) sí puede editar, cambiar estado y agregar/eliminar ítems,
+        #    pero NO puede eliminar la orden completa (DELETE -> 403)
+        self.authenticate("ws_tech_a1")
+        patch_a1 = self.client.patch(
+            f"/api/workshop/orders/{order_a.id}/",
+            {"general_notes": "Se requiere reemplazo de teclado"},
+            format="json",
+        )
+        self.assertEqual(patch_a1.status_code, status.HTTP_200_OK)
+
+        item_a1 = self.client.post(
+            f"/api/workshop/orders/{order_a.id}/items/",
+            {"description": "Teclado original", "quantity": "1", "unit_price": "1200.00"},
+            format="json",
+        )
+        self.assertEqual(item_a1.status_code, status.HTTP_201_CREATED)
+        item_a1_id = item_a1.data["id"]
+
+        # tech_a1 sí puede eliminar un ítem de su propia orden
+        del_item_a1 = self.client.delete(
+            f"/api/workshop/orders/{order_a.id}/items/{item_a1_id}/"
+        )
+        self.assertEqual(del_item_a1.status_code, status.HTTP_204_NO_CONTENT)
+
+        # tech_a1 NO puede eliminar la orden de taller
+        del_order_a1 = self.client.delete(f"/api/workshop/orders/{order_a.id}/")
+        self.assertEqual(del_order_a1.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 6. ADMIN sí puede eliminar la orden de taller
+        self.authenticate("ws_admin_a")
+        del_order_admin = self.client.delete(f"/api/workshop/orders/{order_a.id}/")
+        self.assertEqual(del_order_admin.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(WorkshopOrder.objects.filter(pk=order_a.id).exists())

@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     # Local apps
     "logs",
     "reports",
+    "workshop",
 ]
 
 MIDDLEWARE = [

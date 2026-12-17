@@ -21,6 +21,7 @@ urlpatterns = [
     # Apps
     path("api/v1/", include("logs.urls")),
     path("api/v1/reports/", include("reports.urls")),
+    path("api/workshop/", include("workshop.urls")),
 ]
 
 if settings.DEBUG:
