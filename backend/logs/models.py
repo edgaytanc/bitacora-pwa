@@ -112,13 +112,13 @@ class ServiceLog(models.Model):
         PREVENTIVE = "PREVENTIVE", "Preventivo"
         CORRECTIVE = "CORRECTIVE", "Correctivo"
         INSTALLATION = "INSTALLATION", "Instalación"
-        SURVEY = "SURVEY", "Levantamiento / Inspección"
+        SURVEY = "SURVEY", "Levantamiento"
 
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "Borrador"
-        SYNCED = "SYNCED", "Sincronizado"
-        SIGNED = "SIGNED", "Firmado"
-        CLOSED = "CLOSED", "Cerrado"
+        SYNCED = "SYNCED", "Sincronizada"
+        SIGNED = "SIGNED", "Firmada"
+        CLOSED = "CLOSED", "Cerrada"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=True)
     correlative = models.PositiveIntegerField("Folio correlativo", editable=False)

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, RefreshCw, WifiOff, Wrench } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
+  RefreshCw,
+  WifiOff,
+  Wrench,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { isAbortError } from '../../services/api';
@@ -108,12 +115,37 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
 
         <Link
           to="/workshop"
-          className="btn-secondary min-h-[44px] shrink-0 px-3 py-1.5 text-xs sm:min-h-[34px]"
+          className="btn-secondary min-h-[44px] shrink-0 px-3 py-1.5 text-xs lg:min-h-[34px]"
         >
           <span>Ir al Taller</span>
           <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
         </Link>
       </div>
+
+      {/* Aviso de error de recarga aun cuando ya existían datos previos (HIGH-15) */}
+      {summary && hasError && isOnline && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-bad/35 bg-bad-soft px-4 py-2 text-xs text-bad"
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>No se pudo actualizar el resumen de taller. Mostrando último dato cargado.</span>
+          </span>
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => void loadSummary()}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-pill border border-bad/40 bg-paper-2 px-2.5 py-1 text-xs font-medium text-bad transition-colors duration-micro hover:bg-paper-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 lg:min-h-[30px]"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0 ${isLoading ? 'animate-spin motion-reduce:animate-none' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Reintentar</span>
+          </button>
+        </div>
+      )}
 
       {showSkeleton ? (
         <div
@@ -134,46 +166,82 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
         </div>
       ) : summary ? (
         <div className="grid grid-cols-2 gap-px bg-rule lg:grid-cols-4">
-          <div className="min-w-0 bg-paper-2 p-3.5 sm:px-4 sm:py-3.5">
-            <div className="flex items-center justify-between gap-1.5">
-              <p className="truncate text-xs text-muted">Activas</p>
+          {/* 1. Órdenes activas + acceso directo a urgentes (HIGH-15) */}
+          <div className="group relative min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 sm:px-4 sm:py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <Link
+                to="/workshop"
+                className="flex items-center gap-1 text-xs font-medium text-muted transition-colors duration-micro after:absolute after:inset-0 group-hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+              >
+                <span className="truncate">Activas</span>
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 transition-opacity duration-micro group-hover:opacity-100 group-focus-within:opacity-100"
+                />
+              </Link>
               {summary.urgent_active_count > 0 && (
-                <span className="measured inline-flex shrink-0 items-center gap-1 rounded border border-bad/35 bg-bad-soft px-1.5 py-0.5 text-[11px] font-medium leading-none text-bad">
+                <Link
+                  to="/workshop?urgent=1"
+                  aria-label={`Ver ${summary.urgent_active_count} ${
+                    summary.urgent_active_count === 1 ? 'orden urgente' : 'órdenes urgentes'
+                  } en taller`}
+                  className="measured relative z-raised inline-flex shrink-0 items-center gap-1 rounded border border-bad/40 bg-bad-soft px-1.5 py-0.5 text-[11px] font-medium leading-none text-bad transition-colors duration-micro hover:border-bad hover:bg-bad hover:text-bad-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
                   <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  {summary.urgent_active_count}{' '}
-                  {summary.urgent_active_count === 1 ? 'urgente' : 'urgentes'}
-                </span>
+                  <span>
+                    {summary.urgent_active_count}{' '}
+                    {summary.urgent_active_count === 1 ? 'urgente' : 'urgentes'}
+                  </span>
+                </Link>
               )}
             </div>
             <p className="measured mt-1.5 text-xl font-medium text-ink sm:text-2xl">
               {summary.active_count}
             </p>
-            <p className="mt-1 truncate text-xs text-muted" title={activeBreakdownTitle}>
+            <div
+              className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted"
+              title={activeBreakdownTitle}
+            >
               {summary.active_count === 0 ? (
-                isAdmin ? (
-                  'Sin órdenes abiertas'
-                ) : (
-                  'Sin órdenes asignadas'
-                )
+                <span>{isAdmin ? 'Sin órdenes abiertas' : 'Sin órdenes asignadas'}</span>
               ) : summary.new_count +
                   summary.in_progress_count +
                   summary.pending_approval_count ===
                 0 ? (
-                'Todas listas para entrega'
+                <span>Todas listas para entrega</span>
               ) : (
                 <>
-                  <span className="measured text-ink-2">{summary.new_count}</span> nuevas ·{' '}
-                  <span className="measured text-cool">{summary.in_progress_count}</span> en
-                  proc. ·{' '}
-                  <span className="measured text-accent">{summary.pending_approval_count}</span>{' '}
-                  pend.
+                  <span className="whitespace-nowrap">
+                    <span className="measured text-ink-2">{summary.new_count}</span> nuevas
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="whitespace-nowrap">
+                    <span className="measured text-cool">{summary.in_progress_count}</span> en proc.
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="whitespace-nowrap">
+                    <span className="measured text-accent">{summary.pending_approval_count}</span>{' '}
+                    pend.
+                  </span>
                 </>
               )}
-            </p>
+            </div>
           </div>
 
-          <div className="min-w-0 bg-paper-2 p-3.5 sm:px-4 sm:py-3.5">
-            <p className="truncate text-xs text-muted">Listas para entrega</p>
+          {/* 2. Listas para entrega -> /workshop?status=READY_FOR_DELIVERY */}
+          <Link
+            to="/workshop?status=READY_FOR_DELIVERY"
+            className="group block min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4 sm:py-3.5"
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="truncate text-xs font-medium text-muted transition-colors duration-micro group-hover:text-ink">
+                Listas para entrega
+              </p>
+              <ArrowUpRight
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 transition-opacity duration-micro group-hover:opacity-100 group-focus-visible:opacity-100"
+              />
+            </div>
             <p
               className={`measured mt-1.5 text-xl font-medium sm:text-2xl ${
                 summary.ready_for_delivery_count > 0 ? 'text-ok' : 'text-ink'
@@ -186,10 +254,22 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
                 ? 'Pendientes de retiro'
                 : 'Ninguna por entregar'}
             </p>
-          </div>
+          </Link>
 
-          <div className="min-w-0 bg-paper-2 p-3.5 sm:px-4 sm:py-3.5">
-            <p className="truncate text-xs text-muted">Entregadas (mes)</p>
+          {/* 3. Entregadas (mes) -> /workshop?status=DELIVERED */}
+          <Link
+            to="/workshop?status=DELIVERED"
+            className="group block min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4 sm:py-3.5"
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="truncate text-xs font-medium text-muted transition-colors duration-micro group-hover:text-ink">
+                Entregadas (mes)
+              </p>
+              <ArrowUpRight
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 transition-opacity duration-micro group-hover:opacity-100 group-focus-visible:opacity-100"
+              />
+            </div>
             <p className="measured mt-1.5 text-xl font-medium text-ink sm:text-2xl">
               {summary.delivered_this_month_count}
             </p>
@@ -198,10 +278,22 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
                 ? 'Completadas este mes'
                 : 'Sin entregas este mes'}
             </p>
-          </div>
+          </Link>
 
-          <div className="min-w-0 bg-paper-2 p-3.5 sm:px-4 sm:py-3.5">
-            <p className="truncate text-xs text-muted">Facturación taller (mes)</p>
+          {/* 4. Facturación taller (mes) -> /workshop?status=DELIVERED */}
+          <Link
+            to="/workshop?status=DELIVERED"
+            className="group block min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4 sm:py-3.5"
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="truncate text-xs font-medium text-muted transition-colors duration-micro group-hover:text-ink">
+                Facturación taller (mes)
+              </p>
+              <ArrowUpRight
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-muted opacity-0 transition-opacity duration-micro group-hover:opacity-100 group-focus-visible:opacity-100"
+              />
+            </div>
             <p
               className="measured mt-1.5 truncate text-xl font-medium text-ink sm:text-2xl"
               title={deliveredMonthFormatted}
@@ -215,7 +307,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
               Activas:{' '}
               <span className="measured text-ink-2">{activeTotalFormatted}</span>
             </p>
-          </div>
+          </Link>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-paper-2 px-4 py-3 text-xs text-muted">
@@ -235,7 +327,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
             <button
               type="button"
               onClick={() => void loadSummary()}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-pill border border-rule-2 bg-paper-2 px-2.5 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-[34px]"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-pill border border-rule-2 bg-paper-2 px-2.5 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus lg:min-h-[34px]"
             >
               <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Reintentar</span>

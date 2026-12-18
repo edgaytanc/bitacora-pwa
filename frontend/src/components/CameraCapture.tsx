@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import imageCompression from 'browser-image-compression';
 import {
   Camera,
@@ -9,9 +9,12 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { PHOTO_TAG_LABELS, type PhotoTag } from '../types';
+import {
+  PhotoLightboxModal,
+  type LightboxPhotoItem,
+} from './log-detail/PhotoLightboxModal';
 
 export interface CapturedPhotoItem {
   id: string;
@@ -97,6 +100,8 @@ export function CameraCapture({
   const cameraInputId = `${instanceId}-camera`;
   const galleryInputId = `${instanceId}-gallery`;
   const urlCacheRef = useRef<Map<string, string>>(new Map());
+  const photosRef = useRef<CapturedPhotoItem[]>(photos);
+  photosRef.current = photos;
   const undoTimerRef = useRef<number | null>(null);
 
   const [selectedTag, setSelectedTag] = useState<PhotoTag>('EVIDENCE');
@@ -108,27 +113,40 @@ export function CameraCapture({
     index: number;
   } | null>(null);
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
+  const [lightboxReturnFocusEl, setLightboxReturnFocusEl] = useState<HTMLElement | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
 
-  // Obtener o crear URL cacheada por ID para evitar parpadeo al editar notas/etiquetas (A-07)
-  const getPreviewUrl = (photo: CapturedPhotoItem): string => {
-    const cached = urlCacheRef.current.get(photo.id);
-    if (cached) return cached;
-    const created = URL.createObjectURL(photo.blob);
-    urlCacheRef.current.set(photo.id, created);
-    return created;
-  };
-
-  // Revocar únicamente URLs de fotos que ya no están activas ni en ventana de Deshacer
+  // Crear y revocar ObjectURLs únicamente en useEffect (render puro bajo React 18, HIGH-16)
   useEffect(() => {
-    const activeIds = new Set(photos.map((p) => p.id));
+    const cache = urlCacheRef.current;
+    const activeIds = new Set<string>();
+    let changed = false;
+
+    for (const photo of photos) {
+      activeIds.add(photo.id);
+      if (!cache.has(photo.id)) {
+        cache.set(photo.id, URL.createObjectURL(photo.blob));
+        changed = true;
+      }
+    }
     if (pendingUndo) {
       activeIds.add(pendingUndo.photo.id);
+      if (!cache.has(pendingUndo.photo.id)) {
+        cache.set(pendingUndo.photo.id, URL.createObjectURL(pendingUndo.photo.blob));
+        changed = true;
+      }
     }
-    for (const [id, url] of urlCacheRef.current.entries()) {
+
+    for (const [id, url] of cache.entries()) {
       if (!activeIds.has(id)) {
         URL.revokeObjectURL(url);
-        urlCacheRef.current.delete(id);
+        cache.delete(id);
+        changed = true;
       }
+    }
+
+    if (changed) {
+      setPreviewUrls(Object.fromEntries(cache.entries()));
     }
   }, [photos, pendingUndo]);
 
@@ -145,16 +163,6 @@ export function CameraCapture({
       cache.clear();
     };
   }, []);
-
-  // Cerrar lightbox con Escape
-  useEffect(() => {
-    if (!lightboxPhotoId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxPhotoId(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxPhotoId]);
 
   const handleFilesSelected = async (
     event: ChangeEvent<HTMLInputElement>,
@@ -226,7 +234,12 @@ export function CameraCapture({
       }
 
       if (addedPhotos.length > 0) {
-        onChange([...photos, ...addedPhotos]);
+        const latestPhotos = photosRef.current;
+        const availableSlots = Math.max(0, maxPhotos - latestPhotos.length);
+        const photosToAppend = addedPhotos.slice(0, availableSlots);
+        if (photosToAppend.length > 0) {
+          onChange([...latestPhotos, ...photosToAppend]);
+        }
       }
       if (errors.length > 0) {
         setError(errors[0]);
@@ -289,10 +302,27 @@ export function CameraCapture({
 
   const canAddMore = photos.length < maxPhotos;
   const remainingSlots = maxPhotos - photos.length;
-  const lightboxPhoto = lightboxPhotoId
-    ? photos.find((p) => p.id === lightboxPhotoId) ?? null
-    : null;
-  const lightboxUrl = lightboxPhoto ? getPreviewUrl(lightboxPhoto) : null;
+  const lightboxPhotos = useMemo<LightboxPhotoItem[]>(
+    () =>
+      photos
+        .filter((p) => Boolean(previewUrls[p.id]))
+        .map((p) => ({
+          id: p.id,
+          url: previewUrls[p.id],
+          tag: showTagSelector ? p.tag : 'EVIDENCE',
+          tagLabel: showTagSelector
+            ? `${PHOTO_TAG_LABELS[p.tag]} · ${p.sizeKB} KB`
+            : `Evidencia · ${p.sizeKB} KB`,
+          caption: p.caption,
+        })),
+    [photos, previewUrls, showTagSelector]
+  );
+
+  const lightboxIndex = useMemo(() => {
+    if (!lightboxPhotoId) return null;
+    const idx = lightboxPhotos.findIndex((p) => p.id === lightboxPhotoId);
+    return idx >= 0 ? idx : null;
+  }, [lightboxPhotoId, lightboxPhotos]);
 
   return (
     <div className="space-y-3.5">
@@ -453,7 +483,7 @@ export function CameraCapture({
       {photos.length > 0 ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {photos.map((photo, index) => {
-            const previewUrl = getPreviewUrl(photo);
+            const previewUrl = previewUrls[photo.id];
             return (
               <div
                 key={photo.id}
@@ -462,15 +492,20 @@ export function CameraCapture({
                 <div className="relative aspect-[4/3] bg-paper-3">
                   <button
                     type="button"
-                    onClick={() => setLightboxPhotoId(photo.id)}
+                    onClick={(e) => {
+                      setLightboxReturnFocusEl(e.currentTarget);
+                      setLightboxPhotoId(photo.id);
+                    }}
                     aria-label={`Ampliar evidencia ${index + 1}`}
                     className="group relative block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
                   >
-                    <img
-                      src={previewUrl}
-                      alt={`Evidencia ${index + 1}`}
-                      className="h-full w-full object-cover"
-                    />
+                    {previewUrl && (
+                      <img
+                        src={previewUrl}
+                        alt={`Evidencia ${index + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded border border-rule bg-paper-2 px-1.5 py-0.5 text-[11px] font-medium text-ink opacity-90 transition-opacity duration-micro group-hover:opacity-100">
                       <Maximize2 className="h-3 w-3" />
                       Ver
@@ -521,6 +556,7 @@ export function CameraCapture({
                     type="text"
                     value={photo.caption}
                     onChange={(e) => handleCaptionChange(photo.id, e.target.value)}
+                    aria-label={`Nota breve para evidencia ${index + 1}`}
                     placeholder="Nota breve (opcional)"
                     maxLength={200}
                     className="field-input sm:min-h-0 sm:py-1.5 sm:text-xs"
@@ -540,58 +576,17 @@ export function CameraCapture({
         </div>
       )}
 
-      {/* Vista previa ampliada (Lightbox) */}
-      {lightboxPhoto && lightboxUrl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Vista previa de fotografía"
-          onClick={() => setLightboxPhotoId(null)}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-ink/80 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-card border border-rule-2 bg-paper-2 text-ink"
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-rule px-4 py-3">
-              <div className="flex items-center gap-2">
-                {showTagSelector && (
-                  <span
-                    className={`rounded border px-2 py-0.5 text-xs font-medium ${TAG_PILL_STYLES[lightboxPhoto.tag]}`}
-                  >
-                    {PHOTO_TAG_LABELS[lightboxPhoto.tag]}
-                  </span>
-                )}
-                <span className="measured text-xs text-muted">
-                  {lightboxPhoto.sizeKB} KB
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLightboxPhotoId(null)}
-                aria-label="Cerrar vista previa"
-                className="flex h-11 w-11 items-center justify-center rounded-pill text-muted hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-1 items-center justify-center overflow-auto bg-paper-3 p-3">
-              <img
-                src={lightboxUrl}
-                alt={lightboxPhoto.caption || 'Vista previa de evidencia'}
-                className="max-h-[70dvh] w-auto max-w-full rounded object-contain"
-              />
-            </div>
-
-            {lightboxPhoto.caption.trim() && (
-              <div className="border-t border-rule px-4 py-2.5 text-xs text-ink-2">
-                {lightboxPhoto.caption}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Vista previa ampliada compartida en Portal con focus trap, Escape capture y zoom (HIGH-10, HIGH-17, MED-13) */}
+      <PhotoLightboxModal
+        photos={lightboxPhotos}
+        activeIndex={lightboxIndex}
+        returnFocusEl={lightboxReturnFocusEl}
+        onClose={() => setLightboxPhotoId(null)}
+        onChangeIndex={(nextIndex) => {
+          const target = lightboxPhotos[nextIndex];
+          if (target) setLightboxPhotoId(target.id);
+        }}
+      />
     </div>
   );
 }

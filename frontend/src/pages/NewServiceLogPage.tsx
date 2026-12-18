@@ -1,5 +1,8 @@
+import { useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle } from 'lucide-react';
 import { ClientFormModal } from '../components/ClientFormModal';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useServiceLogWizard } from '../features/service-log-wizard/useServiceLogWizard';
 import { WizardHeader } from '../features/service-log-wizard/WizardHeader';
 import { ClientEquipmentStep } from '../features/service-log-wizard/ClientEquipmentStep';
@@ -9,6 +12,15 @@ import { WizardFooterBar } from '../features/service-log-wizard/WizardFooterBar'
 
 export function NewServiceLogPage() {
   const wizard = useServiceLogWizard();
+  const blockerDialogRef = useRef<HTMLDivElement | null>(null);
+  const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useDialogA11y({
+    open: wizard.blocker.state === 'blocked',
+    containerRef: blockerDialogRef,
+    initialFocusRef: keepEditingBtnRef,
+    onEscape: wizard.resetBlockedNavigation,
+  });
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -115,52 +127,58 @@ export function NewServiceLogPage() {
         onSave={() => void wizard.handleSave()}
       />
 
-      {/* Modal de confirmación por cambios sin guardar (useBlocker) */}
-      {wizard.blocker.state === 'blocked' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="unsaved-changes-title"
-          onClick={wizard.resetBlockedNavigation}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
-        >
+      {/* Modal de confirmación por cambios sin guardar (useBlocker) montado en portal (HIGH-17) */}
+      {wizard.blocker.state === 'blocked' &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-changes-title"
+            onClick={wizard.resetBlockedNavigation}
+            className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
           >
-            <div className="flex items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill border border-accent/40 bg-accent-soft text-accent">
-                <AlertTriangle className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 id="unsaved-changes-title" className="text-base font-medium text-ink">
-                  Tienes cambios sin guardar
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-muted">
-                  Tu progreso se guardó como borrador local en este dispositivo, pero la bitácora aún no se ha registrado. ¿Seguro que deseas salir?
-                </p>
+            <div
+              ref={blockerDialogRef}
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill border border-accent/40 bg-accent-soft text-accent">
+                  <AlertTriangle className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 id="unsaved-changes-title" className="max-w-none text-base font-medium text-ink">
+                    Tienes cambios sin guardar
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                    Tu progreso se guardó como borrador local en este dispositivo, pero la bitácora aún no se ha registrado. ¿Seguro que deseas salir?
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-rule pt-4">
+                <button
+                  ref={keepEditingBtnRef}
+                  type="button"
+                  onClick={wizard.resetBlockedNavigation}
+                  className="btn-primary"
+                >
+                  Seguir editando
+                </button>
+                <button
+                  type="button"
+                  onClick={wizard.proceedBlockedNavigation}
+                  className="btn-secondary"
+                >
+                  Salir ahora
+                </button>
               </div>
             </div>
-
-            <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-rule pt-4">
-              <button
-                type="button"
-                onClick={wizard.resetBlockedNavigation}
-                className="btn-primary"
-              >
-                Seguir editando
-              </button>
-              <button
-                type="button"
-                onClick={wizard.proceedBlockedNavigation}
-                className="btn-secondary"
-              >
-                Salir ahora
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       <ClientFormModal
         open={wizard.quickClientModalOpen}

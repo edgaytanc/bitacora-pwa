@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import { db, mapRemoteClientToLocal, type LocalClient } from '../../db/indexedDb';
@@ -14,6 +15,7 @@ import {
 } from '../../services/workshopApi';
 import type { OrganizationUser } from '../../types';
 import {
+  WORKSHOP_ALL_STATUSES,
   WORKSHOP_STATUS_LABELS,
   type WorkshopOrder,
   type WorkshopOrderDetail,
@@ -56,24 +58,49 @@ function normalizeText(value: string | null | undefined): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+function parseStatusParam(raw: string | null): WorkshopStatus | null {
+  if (!raw) return null;
+  const upper = raw.trim().toUpperCase() as WorkshopStatus;
+  return WORKSHOP_ALL_STATUSES.includes(upper) ? upper : null;
+}
+
+function parseUrgentParam(raw: string | null): boolean {
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true';
+}
+
 export function useWorkshopBoard() {
   const { user, isAdmin, isReception } = useAuth();
   const { isOnline } = useSync();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [orders, setOrders] = useState<WorkshopOrder[]>([]);
   const [clients, setClients] = useState<LocalClient[]>([]);
   const [orgTechnicians, setOrgTechnicians] = useState<OrganizationUser[]>([]);
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => isOnline);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<WorkshopFeedback | null>(null);
+  const [ordersTruncated, setOrdersTruncated] = useState(false);
+  const [totalServerCount, setTotalServerCount] = useState(0);
 
-  const [search, setSearch] = useState('');
-  const [technicianFilter, setTechnicianFilter] = useState('');
-  const [urgentOnly, setUrgentOnly] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<WorkshopStatus | null>(null);
-  const [viewMode, setViewMode] = useState<WorkshopViewMode>(getInitialViewMode);
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
+  const [technicianFilter, setTechnicianFilter] = useState(
+    () => searchParams.get('technician') || ''
+  );
+  const [urgentOnly, setUrgentOnly] = useState(() =>
+    parseUrgentParam(searchParams.get('urgent'))
+  );
+  const [statusFilter, setStatusFilter] = useState<WorkshopStatus | null>(() =>
+    parseStatusParam(searchParams.get('status'))
+  );
+  const [viewMode, setViewMode] = useState<WorkshopViewMode>(() => {
+    const initialStatus = parseStatusParam(searchParams.get('status'));
+    if (initialStatus === 'CANCELLED') return 'list';
+    return getInitialViewMode();
+  });
 
   const [updatingOrderIds, setUpdatingOrderIds] = useState<Set<string>>(() => new Set());
   const [recentlyUpdatedOrderId, setRecentlyUpdatedOrderId] = useState<string | null>(null);
@@ -86,6 +113,29 @@ export function useWorkshopBoard() {
   const updatingIdsRef = useRef<Set<string>>(new Set());
   const fetchAbortRef = useRef<AbortController | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const prevOnlineRef = useRef<boolean>(isOnline);
+
+  // Sincronizar cambios en filtros hacia los query params de la URL (HIGH-15)
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    const trimmedSearch = search.trim();
+
+    if (trimmedSearch) next.set('search', trimmedSearch);
+    else next.delete('search');
+
+    if (technicianFilter) next.set('technician', technicianFilter);
+    else next.delete('technician');
+
+    if (urgentOnly) next.set('urgent', '1');
+    else next.delete('urgent');
+
+    if (statusFilter) next.set('status', statusFilter);
+    else next.delete('status');
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [search, technicianFilter, urgentOnly, statusFilter, searchParams, setSearchParams]);
 
   useEffect(() => {
     return () => {
@@ -154,6 +204,14 @@ export function useWorkshopBoard() {
     async (options?: { silent?: boolean }) => {
       const silent = Boolean(options?.silent);
       fetchAbortRef.current?.abort();
+
+      if (!isOnline) {
+        setIsLoading(false);
+        setRefreshing(false);
+        setLoadError(null);
+        return;
+      }
+
       const controller = new AbortController();
       fetchAbortRef.current = controller;
 
@@ -166,9 +224,11 @@ export function useWorkshopBoard() {
       }
 
       try {
-        const remoteOrders = await fetchAllWorkshopOrders(undefined, controller.signal);
+        const result = await fetchAllWorkshopOrders(undefined, controller.signal);
         if (controller.signal.aborted) return;
-        setOrders(remoteOrders);
+        setOrders(result.items);
+        setOrdersTruncated(!result.complete);
+        setTotalServerCount(result.totalCount);
         setLoadError(null);
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted) return;
@@ -183,7 +243,7 @@ export function useWorkshopBoard() {
         }
       }
     },
-    []
+    [isOnline]
   );
 
   useEffect(() => {
@@ -197,6 +257,19 @@ export function useWorkshopBoard() {
       fetchAbortRef.current?.abort();
     };
   }, [loadOrders, loadClients, loadTechnicians]);
+
+  // Auto-recarga limpia al recuperar conexión offline -> online (HIGH-09)
+  useEffect(() => {
+    const wasOnline = prevOnlineRef.current;
+    prevOnlineRef.current = isOnline;
+    if (!wasOnline && isOnline) {
+      const controller = new AbortController();
+      void loadOrders({ silent: ordersRef.current.length > 0 });
+      void loadClients(controller.signal);
+      void loadTechnicians(controller.signal);
+      return () => controller.abort();
+    }
+  }, [isOnline, loadOrders, loadClients, loadTechnicians]);
 
   const handleRefresh = useCallback(async () => {
     const controller = new AbortController();
@@ -474,8 +547,11 @@ export function useWorkshopBoard() {
 
   const confirmDeliveryWithoutSignature = useCallback(
     async (orderId: string) => {
-      setPendingDeliveryOrder(null);
-      await executeStatusChange(orderId, 'DELIVERED');
+      try {
+        await executeStatusChange(orderId, 'DELIVERED');
+      } finally {
+        setPendingDeliveryOrder(null);
+      }
     },
     [executeStatusChange]
   );
@@ -534,6 +610,8 @@ export function useWorkshopBoard() {
     isLoading,
     refreshing,
     loadError,
+    ordersTruncated,
+    totalServerCount,
     feedback,
     setFeedback,
     search,

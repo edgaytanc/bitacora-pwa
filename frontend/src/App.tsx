@@ -10,6 +10,7 @@ import { LogDetailPage } from './pages/LogDetailPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ExecutiveReportsPage } from './pages/ExecutiveReportsPage';
 import { UsersPage } from './pages/UsersPage';
+import { OrganizationSettingsPage } from './pages/OrganizationSettingsPage';
 import { AssignmentsPage } from './pages/AssignmentsPage';
 import { WorkshopBoardPage } from './pages/WorkshopBoardPage';
 import { WorkshopOrderDetailPage } from './pages/WorkshopOrderDetailPage';
@@ -120,6 +121,14 @@ const router = createBrowserRouter([
         element: (
           <AdminRoute>
             <ExecutiveReportsPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: '/organization',
+        element: (
+          <AdminRoute>
+            <OrganizationSettingsPage />
           </AdminRoute>
         ),
       },

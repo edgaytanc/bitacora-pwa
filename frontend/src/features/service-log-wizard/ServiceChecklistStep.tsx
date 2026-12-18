@@ -72,7 +72,7 @@ export function ServiceChecklistStep({
     <section className="surface-card space-y-6 p-4 sm:p-6">
       {/* Tipo de servicio */}
       <div className="space-y-3">
-        <h2 className="flex items-center gap-2 text-base font-medium text-ink">
+        <h2 className="flex max-w-none items-center gap-2 text-base font-medium text-ink">
           <Wrench className="h-4 w-4 text-accent" />
           Tipo de servicio
         </h2>
@@ -112,7 +112,7 @@ export function ServiceChecklistStep({
       <div className="space-y-3 border-t border-rule pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-medium text-ink">
+            <h2 className="max-w-none text-base font-medium text-ink">
               Checklist de inspección
             </h2>
             <p className="text-xs text-muted">
@@ -196,6 +196,7 @@ export function ServiceChecklistStep({
               }
             }}
             maxLength={160}
+            aria-label="Nuevo punto personalizado para el checklist"
             placeholder="Agregar punto personalizado al checklist…"
             className="field-input flex-1 sm:py-2 sm:text-xs"
           />

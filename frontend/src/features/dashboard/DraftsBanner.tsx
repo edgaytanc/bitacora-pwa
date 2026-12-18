@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera, FileEdit, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { deleteServiceLogDraft, type LocalServiceLogDraft } from '../../db/indexedDb';
 import { ServiceTypeBadge } from '../../components/StatusBadges';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { formatShortDate } from './formatters';
 
 interface DraftsBannerProps {
@@ -14,17 +15,16 @@ interface DraftsBannerProps {
 export function DraftsBanner({ drafts, assignmentTitleById }: DraftsBannerProps) {
   const [draftToDiscard, setDraftToDiscard] = useState<LocalServiceLogDraft | null>(null);
   const [discardingDraft, setDiscardingDraft] = useState(false);
+  const discardDialogRef = useRef<HTMLDivElement | null>(null);
+  const discardCancelBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!draftToDiscard) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !discardingDraft) {
-        setDraftToDiscard(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [draftToDiscard, discardingDraft]);
+  useDialogA11y({
+    open: Boolean(draftToDiscard),
+    containerRef: discardDialogRef,
+    initialFocusRef: discardCancelBtnRef,
+    escapeDisabled: discardingDraft,
+    onEscape: () => setDraftToDiscard(null),
+  });
 
   const getDraftTitle = (draft: LocalServiceLogDraft): string => {
     if (draft.selectedClient?.name) return draft.selectedClient.name;
@@ -147,8 +147,10 @@ export function DraftsBanner({ drafts, assignmentTitleById }: DraftsBannerProps)
             className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
           >
             <div
+              ref={discardDialogRef}
+              tabIndex={-1}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink"
+              className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -170,7 +172,7 @@ export function DraftsBanner({ drafts, assignmentTitleById }: DraftsBannerProps)
                   disabled={discardingDraft}
                   onClick={() => setDraftToDiscard(null)}
                   aria-label="Cancelar descarte de borrador"
-                  className="flex h-11 w-11 items-center justify-center rounded-pill text-muted hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
+                  className="flex h-11 w-11 items-center justify-center rounded-pill text-muted hover:bg-paper-3 hover:text-ink lg:h-9 lg:w-9"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -192,6 +194,7 @@ export function DraftsBanner({ drafts, assignmentTitleById }: DraftsBannerProps)
 
               <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-rule pt-4">
                 <button
+                  ref={discardCancelBtnRef}
                   type="button"
                   disabled={discardingDraft}
                   onClick={() => setDraftToDiscard(null)}

@@ -27,6 +27,17 @@ export interface BuildOfflineReportParams {
   organization: Pick<Organization, 'id' | 'name' | 'tax_id'> | null | undefined;
 }
 
+function isLaterIso(candidate: string | null | undefined, current: string | null | undefined): boolean {
+  if (!candidate) return false;
+  if (!current) return true;
+  const cMs = Date.parse(candidate);
+  const curMs = Date.parse(current);
+  if (Number.isFinite(cMs) && Number.isFinite(curMs)) {
+    return cMs > curMs;
+  }
+  return candidate > current;
+}
+
 /**
  * Calcula un reporte ejecutivo equivalente desde la caché local de IndexedDB
  * usando estrictamente fechas calendario locales (`toLocalDateKey`).
@@ -104,7 +115,7 @@ export function buildOfflineExecutiveReport({
     techEntry.total_logs += 1;
     if (isClosed) techEntry.closed_or_signed += 1;
     else techEntry.open_or_pending += 1;
-    if (!techEntry.last_activity || log.startedAt > techEntry.last_activity) {
+    if (isLaterIso(log.startedAt, techEntry.last_activity)) {
       techEntry.last_activity = log.startedAt;
     }
     techMap.set(techKey, techEntry);
@@ -121,7 +132,7 @@ export function buildOfflineExecutiveReport({
     clientEntry.total_logs += 1;
     if (isClosed) clientEntry.closed_or_signed += 1;
     else clientEntry.open_or_pending += 1;
-    if (!clientEntry.last_activity || log.startedAt > clientEntry.last_activity) {
+    if (isLaterIso(log.startedAt, clientEntry.last_activity)) {
       clientEntry.last_activity = log.startedAt;
     }
     clientMap.set(log.clientId, clientEntry);

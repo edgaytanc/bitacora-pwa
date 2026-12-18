@@ -26,7 +26,7 @@ interface WorkshopSignaturesSectionProps {
   onCancelDeliveryPanel: () => void;
   onConfirmDelivery: (payload: {
     delivered_to_name: string;
-    delivery_signature: string;
+    delivery_signature: string | null;
     notes: string;
   }) => Promise<boolean>;
 }
@@ -75,15 +75,17 @@ export function WorkshopSignaturesSection({
     sectionRef,
   ]);
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (allowWithoutSignature = false) => {
     if (isSubmittingDelivery) return;
     setNameError(null);
     setSignatureError(null);
 
     const trimmedName = deliveredToName.trim();
-    const resolvedBlob = signPadRef.current
-      ? await signPadRef.current.flushSignature()
-      : signatureBlob;
+    const resolvedBlob = allowWithoutSignature
+      ? null
+      : signPadRef.current
+        ? await signPadRef.current.flushSignature()
+        : signatureBlob;
 
     let hasErr = false;
     if (!trimmedName) {
@@ -91,24 +93,32 @@ export function WorkshopSignaturesSection({
       nameInputRef.current?.focus();
       hasErr = true;
     }
-    if (!resolvedBlob) {
-      setSignatureError('Traza la firma de entrega en el lienzo antes de confirmar.');
+    if (!allowWithoutSignature && !resolvedBlob) {
+      setSignatureError(
+        'Traza la firma de entrega en el lienzo o elige «Entregar sin firma» si el retiro no requiere trazo digital.'
+      );
       hasErr = true;
     }
-    if (hasErr || !resolvedBlob) return;
+    if (hasErr) return;
 
-    let dataUrl: string;
-    try {
-      dataUrl = await blobToDataUrl(resolvedBlob);
-    } catch {
-      setSignatureError('No se pudo procesar la imagen de la firma. Intenta trazarla nuevamente.');
-      return;
+    let dataUrl: string | null = null;
+    if (resolvedBlob) {
+      try {
+        dataUrl = await blobToDataUrl(resolvedBlob);
+      } catch {
+        setSignatureError('No se pudo procesar la imagen de la firma. Intenta trazarla nuevamente.');
+        return;
+      }
     }
 
     const ok = await onConfirmDelivery({
       delivered_to_name: trimmedName,
       delivery_signature: dataUrl,
-      notes: deliveryNotes.trim() || `Equipo entregado a ${trimmedName}.`,
+      notes:
+        deliveryNotes.trim() ||
+        (dataUrl
+          ? `Equipo entregado a ${trimmedName}.`
+          : `Equipo entregado sin firma digital a ${trimmedName}.`),
     });
     if (ok) {
       setSignatureBlob(null);
@@ -117,6 +127,8 @@ export function WorkshopSignaturesSection({
   };
 
   const isDelivered = order.status === 'DELIVERED';
+  const isCancelled = order.status === 'CANCELLED';
+  const isTerminal = isDelivered || isCancelled;
 
   return (
     <section ref={sectionRef} className="space-y-4 border-t border-rule pt-5">
@@ -128,7 +140,7 @@ export function WorkshopSignaturesSection({
           <span>Firmas de Ingreso y Entrega</span>
         </h2>
 
-        {showDeliveryPanel && !isDelivered && (
+        {showDeliveryPanel && !isTerminal && (
           <button
             type="button"
             onClick={onCancelDeliveryPanel}
@@ -163,7 +175,7 @@ export function WorkshopSignaturesSection({
           )}
           <div className="border-t border-rule px-3.5 py-2 text-center text-xs">
             <p className="font-medium text-ink">
-              {order.client_contact_name || order.client_name}
+              {order.intake_signed_by_name || order.client_contact_name || order.client_name}
             </p>
             <p className="measured text-[11px] text-muted">
               Ingreso: {formatWorkshopDate(order.created_at)}
@@ -210,8 +222,14 @@ export function WorkshopSignaturesSection({
         </div>
       </div>
 
+      {isCancelled && (
+        <div className="rounded-card border border-bad/35 bg-bad-soft/40 px-4 py-3 text-xs text-bad">
+          Esta orden está cancelada. No es posible registrar firma ni entrega mientras permanezca en estado Cancelado.
+        </div>
+      )}
+
       {/* Panel de captura de firma de entrega (al pasar a DELIVERED) */}
-      {!isDelivered && canModify && (
+      {!isTerminal && canModify && (
         showDeliveryPanel ? (
           <div className="space-y-4 rounded-card border border-ok/45 bg-paper-2 p-4 sm:p-5">
             <div className="space-y-2 border-b border-rule pb-3">
@@ -300,7 +318,20 @@ export function WorkshopSignaturesSection({
               </button>
               <button
                 type="button"
-                onClick={() => void handleConfirm()}
+                onClick={() => void handleConfirm(true)}
+                disabled={isSubmittingDelivery || !isOnline}
+                className="btn-secondary border-rule-2 text-ink-2"
+              >
+                {isSubmittingDelivery ? (
+                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 text-ok" />
+                )}
+                <span>Entregar sin firma</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirm(false)}
                 disabled={isSubmittingDelivery || !isOnline}
                 className="btn-primary"
               >

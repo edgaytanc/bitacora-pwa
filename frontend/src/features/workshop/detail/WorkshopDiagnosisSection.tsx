@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
   Loader2,
@@ -15,6 +16,7 @@ interface WorkshopDiagnosisSectionProps {
   canEdit: boolean;
   isOnline: boolean;
   isSaving: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   onSaveDiagnosis: (payload: {
     technical_diagnosis: string;
     resolution_notes: string;
@@ -26,6 +28,7 @@ export function WorkshopDiagnosisSection({
   canEdit,
   isOnline,
   isSaving,
+  onDirtyChange,
   onSaveDiagnosis,
 }: WorkshopDiagnosisSectionProps) {
   const [technicalDiagnosis, setTechnicalDiagnosis] = useState(
@@ -35,11 +38,14 @@ export function WorkshopDiagnosisSection({
     order.resolution_notes || ''
   );
   const [formError, setFormError] = useState<string | null>(null);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setTechnicalDiagnosis(order.technical_diagnosis || '');
     setResolutionNotes(order.resolution_notes || '');
     setFormError(null);
+    setDiscardConfirmOpen(false);
   }, [order.id, order.technical_diagnosis, order.resolution_notes]);
 
   const isDirty = useMemo(() => {
@@ -54,10 +60,29 @@ export function WorkshopDiagnosisSection({
     order.resolution_notes,
   ]);
 
-  const handleReset = () => {
+  useEffect(() => {
+    onDirtyChange?.(canEdit && isDirty);
+  }, [canEdit, isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!isDirty && discardConfirmOpen) {
+      setDiscardConfirmOpen(false);
+    }
+  }, [isDirty, discardConfirmOpen]);
+
+  useEffect(() => {
+    if (!discardConfirmOpen) return;
+    const rafId = window.requestAnimationFrame(() => {
+      keepEditingBtnRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [discardConfirmOpen]);
+
+  const handleConfirmReset = () => {
     setTechnicalDiagnosis(order.technical_diagnosis || '');
     setResolutionNotes(order.resolution_notes || '');
     setFormError(null);
+    setDiscardConfirmOpen(false);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -117,7 +142,7 @@ export function WorkshopDiagnosisSection({
       </div>
 
       {canEdit ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {formError && (
             <div
               role="alert"
@@ -167,11 +192,42 @@ export function WorkshopDiagnosisSection({
             </div>
           </div>
 
+          {isDirty && discardConfirmOpen && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2.5 rounded-card border border-accent/45 bg-accent-soft px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-2 font-medium text-ink">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                <span>¿Descartar los cambios no guardados del diagnóstico y resolución?</span>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  ref={keepEditingBtnRef}
+                  type="button"
+                  onClick={() => setDiscardConfirmOpen(false)}
+                  disabled={isSaving}
+                  className="btn-secondary min-h-[44px] px-3 py-1 text-xs lg:min-h-[32px]"
+                >
+                  Seguir editando
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmReset}
+                  disabled={isSaving}
+                  className="btn-danger min-h-[44px] px-3 py-1 text-xs lg:min-h-[32px]"
+                >
+                  Sí, descartar
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {isDirty && (
+            {isDirty && !discardConfirmOpen && (
               <button
                 type="button"
-                onClick={handleReset}
+                onClick={() => setDiscardConfirmOpen(true)}
                 disabled={isSaving}
                 className="btn-secondary text-xs"
               >

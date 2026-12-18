@@ -17,11 +17,13 @@ from .models import (
     WorkshopOrderItem,
     WorkshopOrderPhoto,
     WorkshopStatusHistory,
+    _delete_field_file_on_commit,
 )
 from .pdf import render_workshop_order_pdf
 from .permissions import (
     HasOrganization,
     IsWorkshopOrderAuthorized,
+    is_org_admin,
     is_org_admin_or_reception,
 )
 from .serializers import (
@@ -31,6 +33,40 @@ from .serializers import (
     WorkshopOrderPhotoSerializer,
     WorkshopOrderStatusUpdateSerializer,
 )
+
+TERMINAL_WORKSHOP_STATUSES = {
+    WorkshopOrder.Status.DELIVERED,
+    WorkshopOrder.Status.CANCELLED,
+}
+
+ACTIVE_WORKSHOP_STATUSES = {
+    WorkshopOrder.Status.NEW,
+    WorkshopOrder.Status.IN_PROGRESS,
+    WorkshopOrder.Status.PENDING_APPROVAL,
+    WorkshopOrder.Status.READY_FOR_DELIVERY,
+}
+
+WORKSHOP_STATUS_TRANSITIONS = {
+    WorkshopOrder.Status.NEW: ACTIVE_WORKSHOP_STATUSES | TERMINAL_WORKSHOP_STATUSES,
+    WorkshopOrder.Status.IN_PROGRESS: ACTIVE_WORKSHOP_STATUSES | TERMINAL_WORKSHOP_STATUSES,
+    WorkshopOrder.Status.PENDING_APPROVAL: ACTIVE_WORKSHOP_STATUSES | TERMINAL_WORKSHOP_STATUSES,
+    WorkshopOrder.Status.READY_FOR_DELIVERY: ACTIVE_WORKSHOP_STATUSES | TERMINAL_WORKSHOP_STATUSES,
+    WorkshopOrder.Status.DELIVERED: ACTIVE_WORKSHOP_STATUSES,
+    WorkshopOrder.Status.CANCELLED: ACTIVE_WORKSHOP_STATUSES,
+}
+
+
+def _locked_terminal_order_response(order: WorkshopOrder) -> Response:
+    label = "entregada" if order.status == WorkshopOrder.Status.DELIVERED else "cancelada"
+    return Response(
+        {
+            "detail": (
+                f"No se puede modificar una orden {label}. "
+                "Un administrador debe reabrirla antes de aplicar cambios."
+            )
+        },
+        status=status.HTTP_409_CONFLICT,
+    )
 
 
 def _parse_optional_uuid(raw_value: str | None) -> uuid.UUID | None:
@@ -89,7 +125,18 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
 
         qs = base_qs.select_related(
             "client", "assigned_technician", "created_by", "organization"
-        ).prefetch_related("photos", "items", "status_history__changed_by")
+        )
+        if self.action == "list":
+            qs = (
+                qs.annotate(
+                    annotated_items_count=Count("items", distinct=True),
+                    annotated_photos_count=Count("photos", distinct=True),
+                )
+                .prefetch_related("photos")
+                .order_by("-created_at")
+            )
+        else:
+            qs = qs.prefetch_related("photos", "items", "status_history__changed_by")
 
         status_param = self.request.query_params.get("status")
         if status_param:
@@ -196,24 +243,15 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
             created_by=self.request.user,
         )
 
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(instance)
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
-        old_status = serializer.instance.status
         with transaction.atomic():
-            order = serializer.save()
-            if order.status != old_status:
-                if (
-                    order.status == WorkshopOrder.Status.DELIVERED
-                    and order.delivered_at is None
-                ):
-                    order.delivered_at = timezone.now()
-                    order.save(update_fields=["delivered_at", "updated_at"])
-                WorkshopStatusHistory.objects.create(
-                    order=order,
-                    from_status=old_status,
-                    to_status=order.status,
-                    changed_by=self.request.user,
-                    notes="",
-                )
+            serializer.save()
 
     @action(
         detail=True,
@@ -222,39 +260,82 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
         parser_classes=[JSONParser, MultiPartParser, FormParser],
     )
     def change_status(self, request, pk=None):
-        """PATCH /api/workshop/orders/{id}/status/ — Cambia el estado y registra historial."""
+        """PATCH /api/workshop/orders/{id}/status/ — Cambia el estado validando máquina de estados y registra historial."""
         order = self.get_object()
         serializer = WorkshopOrderStatusUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         new_status = serializer.validated_data["status"]
-        notes = serializer.validated_data.get("notes", "")
+        notes = (serializer.validated_data.get("notes") or "").strip()
+        old_status = order.status
 
-        if new_status == order.status:
+        if new_status == old_status:
             return Response(
                 {"status": ["La orden ya se encuentra en este estado."]},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        allowed_targets = WORKSHOP_STATUS_TRANSITIONS.get(old_status, set())
+        if new_status not in allowed_targets:
+            return Response(
+                {
+                    "detail": (
+                        f"Transición de estado no permitida: {old_status} → {new_status}."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        is_reopening_terminal = old_status in TERMINAL_WORKSHOP_STATUSES
+        if is_reopening_terminal:
+            if not is_org_admin(request.user):
+                return Response(
+                    {
+                        "detail": (
+                            "Solo un administrador puede reabrir una orden entregada o cancelada."
+                        )
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if not notes:
+                return Response(
+                    {
+                        "notes": [
+                            "Debes indicar el motivo de reapertura en las notas."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         with transaction.atomic():
-            old_status = order.status
             order.status = new_status
             update_fields = ["status", "updated_at"]
 
-            if "delivered_to_name" in serializer.validated_data:
-                order.delivered_to_name = serializer.validated_data["delivered_to_name"]
-                update_fields.append("delivered_to_name")
+            if old_status == WorkshopOrder.Status.DELIVERED and is_reopening_terminal:
+                old_sig = order.delivery_signature
+                order.delivered_at = None
+                order.delivered_to_name = ""
+                order.delivery_signature = None
+                update_fields.extend(
+                    ["delivered_at", "delivered_to_name", "delivery_signature"]
+                )
+                if old_sig:
+                    _delete_field_file_on_commit(old_sig)
+            else:
+                if "delivered_to_name" in serializer.validated_data:
+                    order.delivered_to_name = serializer.validated_data["delivered_to_name"]
+                    update_fields.append("delivered_to_name")
 
-            if "delivery_signature" in serializer.validated_data:
-                order.delivery_signature = serializer.validated_data["delivery_signature"]
-                update_fields.append("delivery_signature")
+                if "delivery_signature" in serializer.validated_data:
+                    order.delivery_signature = serializer.validated_data["delivery_signature"]
+                    update_fields.append("delivery_signature")
 
-            if (
-                new_status == WorkshopOrder.Status.DELIVERED
-                and order.delivered_at is None
-            ):
-                order.delivered_at = timezone.now()
-                update_fields.append("delivered_at")
+                if (
+                    new_status == WorkshopOrder.Status.DELIVERED
+                    and order.delivered_at is None
+                ):
+                    order.delivered_at = timezone.now()
+                    update_fields.append("delivered_at")
 
             order.save(update_fields=update_fields)
             WorkshopStatusHistory.objects.create(
@@ -273,8 +354,15 @@ class WorkshopOrderViewSet(viewsets.ModelViewSet):
     def pdf(self, request, pk=None):
         """GET /api/workshop/orders/{id}/pdf/ — Genera la boleta imprimible tamaño carta."""
         order = self.get_object()
+        include_password = request.query_params.get("include_password") in (
+            "1",
+            "true",
+            "yes",
+        )
         pdf_bytes = render_workshop_order_pdf(
-            order, base_url=request.build_absolute_uri("/")
+            order,
+            base_url=request.build_absolute_uri("/"),
+            include_password=include_password,
         )
         disposition = (
             "attachment"
@@ -328,11 +416,37 @@ class WorkshopOrderItemViewSet(_NestedWorkshopOrderMixin, viewsets.ModelViewSet)
     def get_queryset(self):
         return WorkshopOrderItem.objects.filter(order=self._get_order())
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if "order_pk" in self.kwargs:
+            context["order"] = self._get_order()
+        return context
+
+    def create(self, request, *args, **kwargs):
+        order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
+        return super().destroy(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         serializer.save(order=self._get_order())
 
     def partial_update_from_body(self, request, order_pk=None):
         order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
         item_id = self._extract_child_id(request, "item_id")
         if not item_id:
             return Response(
@@ -347,6 +461,8 @@ class WorkshopOrderItemViewSet(_NestedWorkshopOrderMixin, viewsets.ModelViewSet)
 
     def destroy_from_body(self, request, order_pk=None):
         order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
         item_id = self._extract_child_id(request, "item_id")
         if not item_id:
             return Response(
@@ -371,11 +487,31 @@ class WorkshopOrderPhotoViewSet(_NestedWorkshopOrderMixin, viewsets.ModelViewSet
     def get_queryset(self):
         return WorkshopOrderPhoto.objects.filter(order=self._get_order())
 
+    def create(self, request, *args, **kwargs):
+        order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
+        return super().destroy(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         serializer.save(order=self._get_order())
 
     def destroy_from_body(self, request, order_pk=None):
         order = self._get_order()
+        if order.status in TERMINAL_WORKSHOP_STATUSES:
+            return _locked_terminal_order_response(order)
         photo_id = self._extract_child_id(request, "photo_id")
         if not photo_id:
             return Response(

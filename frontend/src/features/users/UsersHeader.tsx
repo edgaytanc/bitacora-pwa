@@ -12,10 +12,10 @@ export function UsersHeader({ isOnline, loading, onRefresh, onCreate }: UsersHea
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <div className="flex items-center gap-2.5">
-          <h1 className="max-w-none text-2xl font-medium tracking-[-0.02em] text-ink">
+          <h1 className="max-w-none text-2xl font-medium tracking-[-0.03em] text-ink">
             Usuarios y Roles
           </h1>
-          <span className="inline-flex items-center rounded-pill border border-accent/30 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
+          <span className="inline-flex items-center rounded-pill border border-accent/30 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent lg:hidden">
             Admin
           </span>
         </div>

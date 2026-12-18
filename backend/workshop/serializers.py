@@ -1,9 +1,11 @@
 import base64
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import uuid
 
 from django.core.files.base import ContentFile
+from django.db.models import Sum
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from logs.models import User
 
@@ -13,10 +15,23 @@ from .models import (
     WorkshopOrderPhoto,
     WorkshopStatusHistory,
 )
+from .permissions import is_org_admin_or_reception
+
+MAX_WORKSHOP_PHOTO_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_WORKSHOP_SIGNATURE_BYTES = 1 * 1024 * 1024  # 1 MB
+MAX_WORKSHOP_AMOUNT = Decimal("9999999999.99")
 
 
 class WorkshopBase64OrImageField(serializers.ImageField):
-    """Acepta tanto multipart ImageField como Data URI base64 (ej. firmas desde canvas HTML5)."""
+    """Acepta tanto multipart ImageField como Data URI base64 (ej. firmas desde canvas HTML5) con límite de tamaño."""
+
+    def __init__(self, *args, max_size_bytes: int = MAX_WORKSHOP_PHOTO_BYTES, **kwargs):
+        self.max_size_bytes = max_size_bytes
+        super().__init__(*args, **kwargs)
+
+    def _format_limit_mb(self) -> str:
+        mb = self.max_size_bytes / (1024 * 1024)
+        return f"{int(mb)} MB" if mb == int(mb) else f"{mb:.1f} MB"
 
     def to_internal_value(self, data):
         if isinstance(data, str) and data.startswith("data:image"):
@@ -25,13 +40,40 @@ class WorkshopBase64OrImageField(serializers.ImageField):
                 ext = header.split("/")[-1].lower()
                 if ext == "jpeg":
                     ext = "jpg"
-                decoded = base64.b64decode(imgstr)
-                data = ContentFile(decoded, name=f"workshop_{uuid.uuid4()}.{ext}")
             except Exception as exc:
                 raise serializers.ValidationError(
                     "Formato base64 de imagen inválido."
                 ) from exc
-        return super().to_internal_value(data)
+
+            max_b64_len = ((self.max_size_bytes + 2) // 3) * 4 + 16
+            if len(imgstr) > max_b64_len:
+                raise serializers.ValidationError(
+                    f"La imagen supera el tamaño máximo permitido de {self._format_limit_mb()}."
+                )
+
+            try:
+                decoded = base64.b64decode(imgstr)
+            except Exception as exc:
+                raise serializers.ValidationError(
+                    "Formato base64 de imagen inválido."
+                ) from exc
+
+            if len(decoded) > self.max_size_bytes:
+                raise serializers.ValidationError(
+                    f"La imagen supera el tamaño máximo permitido de {self._format_limit_mb()}."
+                )
+            data = ContentFile(decoded, name=f"workshop_{uuid.uuid4()}.{ext}")
+        elif hasattr(data, "size") and getattr(data, "size", 0) > self.max_size_bytes:
+            raise serializers.ValidationError(
+                f"La imagen supera el tamaño máximo permitido de {self._format_limit_mb()}."
+            )
+
+        file_obj = super().to_internal_value(data)
+        if getattr(file_obj, "size", 0) > self.max_size_bytes:
+            raise serializers.ValidationError(
+                f"La imagen supera el tamaño máximo permitido de {self._format_limit_mb()}."
+            )
+        return file_obj
 
 
 class WorkshopOrderItemSerializer(serializers.ModelSerializer):
@@ -65,9 +107,51 @@ class WorkshopOrderItemSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("El precio unitario no puede ser negativo.")
         return value
 
+    def validate(self, attrs):
+        qty = attrs.get(
+            "quantity",
+            getattr(self.instance, "quantity", Decimal("1.00")),
+        )
+        price = attrs.get(
+            "unit_price",
+            getattr(self.instance, "unit_price", Decimal("0.00")),
+        )
+        subtotal = (Decimal(qty) * Decimal(price)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if subtotal > MAX_WORKSHOP_AMOUNT:
+            raise serializers.ValidationError(
+                {
+                    "unit_price": (
+                        "El subtotal del ítem excede el monto máximo permitido (9,999,999,999.99)."
+                    )
+                }
+            )
+
+        order = self.context.get("order") or getattr(self.instance, "order", None)
+        if order is not None:
+            existing_qs = WorkshopOrderItem.objects.filter(order_id=order.id)
+            if self.instance is not None:
+                existing_qs = existing_qs.exclude(pk=self.instance.pk)
+            other_total = existing_qs.aggregate(total=Sum("subtotal")).get("total") or Decimal("0.00")
+            projected_total = (Decimal(other_total) + subtotal).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            if projected_total > MAX_WORKSHOP_AMOUNT:
+                raise serializers.ValidationError(
+                    {
+                        "unit_price": (
+                            "El monto total acumulado de la orden excede el límite máximo permitido."
+                        )
+                    }
+                )
+        return attrs
+
 
 class WorkshopOrderPhotoSerializer(serializers.ModelSerializer):
-    image = WorkshopBase64OrImageField(required=True)
+    image = WorkshopBase64OrImageField(
+        required=True, max_size_bytes=MAX_WORKSHOP_PHOTO_BYTES
+    )
 
     class Meta:
         model = WorkshopOrderPhoto
@@ -111,7 +195,11 @@ class WorkshopOrderStatusUpdateSerializer(serializers.Serializer):
     delivered_to_name = serializers.CharField(
         max_length=150, required=False, allow_blank=True
     )
-    delivery_signature = WorkshopBase64OrImageField(required=False, allow_null=True)
+    delivery_signature = WorkshopBase64OrImageField(
+        required=False,
+        allow_null=True,
+        max_size_bytes=MAX_WORKSHOP_SIGNATURE_BYTES,
+    )
 
 
 class WorkshopOrderListSerializer(serializers.ModelSerializer):
@@ -184,15 +272,26 @@ class WorkshopOrderListSerializer(serializers.ModelSerializer):
         return None
 
     def get_items_count(self, obj):
+        if hasattr(obj, "annotated_items_count"):
+            return obj.annotated_items_count
         return len(obj.items.all())
 
     def get_photos_count(self, obj):
+        if hasattr(obj, "annotated_photos_count"):
+            return obj.annotated_photos_count
         return len(obj.photos.all())
 
 
 class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
-    intake_signature = WorkshopBase64OrImageField(required=False, allow_null=True)
-    delivery_signature = WorkshopBase64OrImageField(required=False, allow_null=True)
+    intake_signature = WorkshopBase64OrImageField(
+        required=False,
+        allow_null=True,
+        max_size_bytes=MAX_WORKSHOP_SIGNATURE_BYTES,
+    )
+    delivery_signature = WorkshopBase64OrImageField(
+        read_only=True,
+        max_size_bytes=MAX_WORKSHOP_SIGNATURE_BYTES,
+    )
     items = WorkshopOrderItemSerializer(many=True, read_only=True)
     photos = WorkshopOrderPhotoSerializer(many=True, read_only=True)
     status_history = WorkshopStatusHistorySerializer(many=True, read_only=True)
@@ -227,6 +326,7 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
             "technical_diagnosis",
             "resolution_notes",
             "intake_signature",
+            "intake_signed_by_name",
             "delivery_signature",
             "delivered_to_name",
             "delivered_at",
@@ -247,6 +347,10 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
             "organization",
             "order_number",
             "barcode_value",
+            "status",
+            "delivery_signature",
+            "delivered_to_name",
+            "delivered_at",
             "total_amount",
             "cover_photo",
             "items_count",
@@ -259,6 +363,16 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.instance is not None:
+            fields["intake_signature"].read_only = True
+            fields["intake_signed_by_name"].read_only = True
+        return fields
+
+    def validate_intake_signed_by_name(self, value):
+        return (value or "").strip()
 
     def validate_device_model(self, value):
         cleaned = (value or "").strip()
@@ -286,9 +400,22 @@ class WorkshopOrderDetailSerializer(WorkshopOrderListSerializer):
         return client
 
     def validate_assigned_technician(self, technician):
+        request = self.context.get("request")
+        if self.instance is not None and request and not is_org_admin_or_reception(request.user):
+            current_tech_id = self.instance.assigned_technician_id
+            new_tech_id = technician.id if technician is not None else None
+            if new_tech_id != current_tech_id:
+                is_self_claim = (
+                    current_tech_id is None
+                    and new_tech_id == request.user.id
+                )
+                if not is_self_claim:
+                    raise PermissionDenied(
+                        "Solo administradores o recepción pueden reasignar el técnico de esta orden."
+                    )
+
         if technician is None:
             return None
-        request = self.context.get("request")
         if request and request.user.organization_id:
             if technician.organization_id != request.user.organization_id:
                 raise serializers.ValidationError(

@@ -457,15 +457,6 @@ export function ClientFormModal({
             </div>
           )}
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-pill border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-xs font-medium text-bad"
-            >
-              {error}
-            </div>
-          )}
-
           <div>
             <label
               htmlFor="client-name"
@@ -561,7 +552,7 @@ export function ClientFormModal({
               htmlFor="client-email"
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Correo de contacto (para envío de actas PDF)
+              Correo de contacto (actas y boletas PDF)
             </label>
             <input
               ref={emailInputRef}
@@ -623,40 +614,50 @@ export function ClientFormModal({
                 className="h-4 w-4 rounded border-rule-2 accent-accent"
               />
               <span>
-                Cliente activo (visible para que los técnicos registren nuevas bitácoras)
+                Cliente activo (disponible para bitácoras en campo y órdenes de taller)
               </span>
             </label>
           )}
         </form>
 
-        {/* Pie fijo siempre accesible */}
-        <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-rule px-5 py-4 safe-bottom">
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={saving}
-            className="btn-secondary"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            form="client-form-modal-form"
-            disabled={saving || !isOnline}
-            className="btn-primary"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                <span>Guardando…</span>
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                <span>{isEdit ? 'Guardar cambios' : 'Crear cliente'}</span>
-              </>
-            )}
-          </button>
+        {/* Pie fijo siempre accesible con banner de error anclado encima de acciones (MED-11) */}
+        <div className="shrink-0 space-y-3 border-t border-rule px-5 py-4 safe-bottom">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-pill border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-xs font-medium text-bad"
+            >
+              {error}
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={saving}
+              className="btn-secondary"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="client-form-modal-form"
+              disabled={saving || !isOnline}
+              className="btn-primary"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                  <span>Guardando…</span>
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4" />
+                  <span>{isEdit ? 'Guardar cambios' : 'Crear cliente'}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>,

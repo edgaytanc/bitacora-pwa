@@ -544,7 +544,11 @@ export function UserFormModal({
                 placeholder="Ej. tecnico_norte"
                 aria-invalid={Boolean(fieldErrors.username)}
                 aria-describedby={
-                  fieldErrors.username ? 'user-username-error' : 'user-username-hint'
+                  fieldErrors.username
+                    ? 'user-username-error'
+                    : !isEdit
+                      ? 'user-username-hint'
+                      : undefined
                 }
                 className={`field-input measured ${fieldErrors.username ? 'border-bad' : ''}`}
               />

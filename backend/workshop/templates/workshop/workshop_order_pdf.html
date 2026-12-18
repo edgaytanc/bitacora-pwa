@@ -8,7 +8,7 @@
       size: letter;
       margin: 1.15cm 1.25cm 1.45cm 1.25cm;
       @bottom-left {
-        content: "{{ company.name|escapejs }} · Orden de Taller #{{ order.order_number|escapejs }}";
+        content: "{% if pdf_footer_left %}{{ pdf_footer_left|safe }}{% else %}Orden de Taller #{{ order.order_number }} · TRAZIX{% endif %}";
         font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
         font-size: 7.5px;
         color: #64748b;
@@ -576,12 +576,7 @@
         <div class="company-meta">
           {% if company.tax_id %}<div><strong>NIT / RFC:</strong> {{ company.tax_id }}</div>{% endif %}
           {% if company.address %}<div>{{ company.address }}</div>{% endif %}
-          <div>
-            {% if company.phone %}Tel: {{ company.phone }}{% endif %}
-            {% if company.phone and company.email %} &middot; {% endif %}
-            {% if company.email %}{{ company.email }}{% endif %}
-            {% if company.website %} &middot; {{ company.website }}{% endif %}
-          </div>
+          {% if company_contact_line %}<div>{{ company_contact_line }}</div>{% endif %}
         </div>
       </div>
     </div>
@@ -592,6 +587,9 @@
       <div class="order-box-date">
         <div><strong>Fecha:</strong> {{ created_at_local|date:"d/m/Y H:i" }}</div>
         <div><strong>Técnico:</strong> {{ technician_name }}</div>
+        {% if received_by_name %}
+          <div><strong>Recibido por:</strong> {{ received_by_name }}</div>
+        {% endif %}
       </div>
       <div class="badges-row">
         <span class="badge badge-status">{{ order.get_status_display }}</span>
@@ -650,7 +648,7 @@
             </tr>
             <tr>
               <th>Contraseña</th>
-              <td>{{ order.device_password|default:"No registrada" }}</td>
+              <td>{{ device_password_display|default:"No registrada" }}</td>
             </tr>
             <tr>
               <th>Cargador</th>
@@ -682,9 +680,6 @@
                   {% endif %}
                 {% else %}
                   <span class="pill-no">No</span>
-                  {% if order.backup_notes %}
-                    <div class="backup-notes-inline">{{ order.backup_notes|linebreaksbr }}</div>
-                  {% endif %}
                 {% endif %}
               </td>
             </tr>
@@ -879,8 +874,10 @@
           </div>
           <div class="signature-line">
             <div class="signature-name">
-              {% if order.delivered_to_name %}
-                {{ order.delivered_to_name }}
+              {% if delivery_signature_uri or order.delivered_to_name %}
+                {{ order.delivered_to_name|default:intake_signer_name }}
+              {% elif intake_signature_uri %}
+                {{ intake_signer_name }}
               {% elif client.contact_name %}
                 {{ client.contact_name }}
               {% else %}
@@ -909,7 +906,7 @@
 
     <div class="intake-sig-note">
       <div>
-        Generado el {{ generated_at|date:"d/m/Y H:i" }} &middot; Orden #{{ order.order_number }} &middot; Código {{ order.barcode_value }}
+        Generado con TRAZIX el {{ generated_at|date:"d/m/Y H:i" }} &middot; Orden #{{ order.order_number }} &middot; Código {{ order.barcode_value }}
       </div>
       {% if intake_signature_uri and delivery_signature_uri %}
         <div class="intake-sig-mini">

@@ -70,6 +70,7 @@ export function WizardHeader({
 }: WizardHeaderProps) {
   return (
     <div className="space-y-4">
+      <h1 className="sr-only">Nueva Bitácora de Servicio</h1>
       {/* Cabecera superior */}
       <div className="flex items-center justify-between gap-2">
         <button

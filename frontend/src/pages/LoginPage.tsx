@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useDynamicFavicon } from '../hooks/useDynamicFavicon';
 import { extractApiError, isAbortError } from '../services/api';
 import { clearAuthNotice, getAuthNotice } from '../services/authStorage';
 import { ThemeSwitcher } from '../components/ThemeSwitcher';
@@ -69,6 +70,8 @@ export function LoginPage() {
   const { isAuthenticated, isReception, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useDynamicFavicon(null, 'Iniciar sesión');
 
   const redirectTo = useMemo(() => resolveRedirectTarget(location.state), [location.state]);
 
@@ -160,9 +163,11 @@ export function LoginPage() {
     setSubmitting(true);
 
     try {
-      await login(username, password, controller.signal);
-      if (controller.signal.aborted) return;
-      navigate(redirectTo, { replace: true });
+      const loggedUser = await login(username, password, controller.signal);
+      if (controller.signal.aborted || !loggedUser) return;
+      const isReceptionUser = loggedUser.role === 'RECEPTION' && !loggedUser.is_superuser;
+      const effectiveTarget = isReceptionUser && redirectTo === '/' ? '/workshop' : redirectTo;
+      navigate(effectiveTarget, { replace: true });
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
       setError(classifyLoginError(err));
@@ -215,9 +220,9 @@ export function LoginPage() {
 
               <div className="min-w-0 space-y-0.5 md:space-y-1.5">
                 <h1 className="max-w-none text-lg font-medium tracking-[-0.03em] text-ink md:text-2xl">
-                  Bitácora de Servicio
+                  TRAZIX
                 </h1>
-                <p className="text-xs text-ink-2 md:text-sm">Operación técnica en sitio</p>
+                <p className="text-xs text-ink-2 md:text-sm">Operación técnica en sitio y taller</p>
               </div>
             </div>
 
@@ -250,7 +255,7 @@ export function LoginPage() {
                     type="button"
                     onClick={() => setSessionExpiredNotice(false)}
                     aria-label="Cerrar aviso de sesión expirada"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:text-ink sm:h-9 sm:w-9"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:text-ink lg:h-9 lg:w-9"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -342,14 +347,14 @@ export function LoginPage() {
                     placeholder="••••••••"
                     aria-invalid={Boolean(fieldErrors.password)}
                     aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
-                    className={`field-input py-2.5 pl-10 pr-12 sm:pr-10 ${fieldErrors.password ? 'border-bad' : ''}`}
+                    className={`field-input py-2.5 pl-10 pr-12 lg:pr-10 ${fieldErrors.password ? 'border-bad' : ''}`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                     aria-pressed={showPassword}
-                    className="absolute right-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-9 sm:w-9"
+                    className="absolute right-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus lg:h-9 lg:w-9"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>

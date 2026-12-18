@@ -134,6 +134,7 @@ export function AssignmentFormModal({
 
   const initialSnapshotRef = useRef<FormSnapshot | null>(null);
   const submitControllerRef = useRef<AbortController | null>(null);
+  const submittingLockRef = useRef(false);
   const modalCardRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -142,6 +143,8 @@ export function AssignmentFormModal({
     if (!open) {
       submitControllerRef.current?.abort();
       submitControllerRef.current = null;
+      submittingLockRef.current = false;
+      setSavingForm(false);
       return;
     }
 
@@ -183,10 +186,14 @@ export function AssignmentFormModal({
   }, [activeClients, clients, editing]);
 
   const techSelectOptions = useMemo(() => {
-    const base = activeTechnicians.map((u) => ({
-      id: u.id,
-      label: `${u.full_name} (${u.role === 'ADMIN' ? 'Admin' : 'Técnico'})`,
-    }));
+    const roleLabel = (role: OrganizationUser['role']) =>
+      role === 'ADMIN' ? 'Admin' : role === 'RECEPTION' ? 'Recepción' : 'Técnico';
+    const base = activeTechnicians
+      .filter((u) => u.role !== 'RECEPTION')
+      .map((u) => ({
+        id: u.id,
+        label: `${u.full_name} (${roleLabel(u.role)})`,
+      }));
     if (editing && editing.technicianId && !base.some((o) => o.id === editing.technicianId)) {
       const inactiveMatch = orgUsers.find((u) => u.id === editing.technicianId);
       const name = inactiveMatch?.full_name || editing.technicianName || 'Técnico';
@@ -356,7 +363,7 @@ export function AssignmentFormModal({
 
   const handleSubmitForm = async (e: FormEvent) => {
     e.preventDefault();
-    if (savingForm) return;
+    if (submittingLockRef.current || savingForm) return;
     setFormError(null);
 
     if (!isOnline) {
@@ -416,6 +423,7 @@ export function AssignmentFormModal({
     const controller = new AbortController();
     submitControllerRef.current = controller;
 
+    submittingLockRef.current = true;
     setSavingForm(true);
     try {
       const payload = {
@@ -445,6 +453,7 @@ export function AssignmentFormModal({
       setFormError(extractApiError(err, 'No se pudo guardar la asignación.'));
     } finally {
       if (submitControllerRef.current === controller) {
+        submittingLockRef.current = false;
         setSavingForm(false);
         submitControllerRef.current = null;
       }
@@ -653,7 +662,7 @@ export function AssignmentFormModal({
                     <button
                       type="button"
                       onClick={() => setFormScheduledFor('')}
-                      className="rounded border border-rule bg-paper-3 px-2 py-0.5 text-[11px] font-medium text-muted transition-colors duration-micro hover:border-rule-2 hover:text-ink"
+                      className="inline-flex min-h-[44px] items-center rounded-pill border border-rule-2 bg-paper-3 px-3 py-1.5 text-xs font-medium text-muted transition-colors duration-micro hover:border-ink-2 hover:text-ink lg:min-h-[30px] lg:px-2.5 lg:py-0.5 lg:text-[11px]"
                     >
                       Sin fecha
                     </button>

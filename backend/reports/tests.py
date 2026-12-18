@@ -278,3 +278,106 @@ class ReportsModuleTests(APITestCase):
         self.assertEqual(r_pdf.status_code, status.HTTP_200_OK)
         self.assertEqual(r_pdf["Content-Type"], "application/pdf")
         self.assertTrue(r_pdf.content.startswith(b"%PDF-"))
+
+    def test_phase1_csv_injection_sanitization_and_ssrf_webhook_guard(self):
+        """HIGH-19 y HIGH-18: saneamiento anti CSV Injection y bloqueo SSRF antes de requests.post."""
+        formula_client = Client.objects.create(
+            organization=self.org,
+            name="=CMD|' /C calc'!A0",
+        )
+        ServiceLog.objects.create(
+            organization=self.org,
+            client=formula_client,
+            technician=self.tech,
+            service_type=ServiceLog.ServiceType.CORRECTIVE,
+            status=ServiceLog.Status.SIGNED,
+            findings="- Cambio de fusible principal",
+            work_done="+SUM(A1:A2)",
+            signed_by_name="@admin_evil",
+            started_at=timezone.now(),
+        )
+
+        self.authenticate("admin_reports")
+        r_csv = self.client.get("/api/v1/reports/executive/?export=csv")
+        self.assertEqual(r_csv.status_code, status.HTTP_200_OK)
+        csv_text = r_csv.content.decode("utf-8-sig")
+        self.assertIn("'=CMD|' /C calc'!A0", csv_text)
+        self.assertIn("'- Cambio de fusible principal", csv_text)
+        self.assertIn("'+SUM(A1:A2)", csv_text)
+        self.assertIn("'@admin_evil", csv_text)
+
+        # Bloqueo SSRF en tarea de webhook incluso si la DB tuviera una IP interna
+        self.org.webhook_url = "https://169.254.169.254/latest/meta-data/"
+        self.org.save(update_fields=["webhook_url"])
+        with patch("reports.tasks.requests.post") as mock_post:
+            result = process_closed_service_log(str(self.log.id))
+            mock_post.assert_not_called()
+            self.assertFalse(result["webhook_dispatched"])
+
+    def test_executive_report_datetime_tz_and_pdf_labels_phase2(self):
+        # MED-15: filtro datetime indexable respetando parámetro tz IANA
+        from datetime import datetime, timezone as dt_tz
+        import weasyprint as _wp
+        from reports.views import _build_filters_summary_text
+
+        # Bitácora a las 02:30 UTC del 2026-06-15 -> 14 de junio en America/Guatemala (UTC-6), 15 de junio en UTC
+        boundary_log = ServiceLog.objects.create(
+            organization=self.org,
+            client=self.client_obj,
+            technician=self.tech,
+            service_type=ServiceLog.ServiceType.PREVENTIVE,
+            findings="Revisión nocturna",
+            work_done="Completada",
+            status=ServiceLog.Status.SIGNED,
+            started_at=datetime(2026, 6, 15, 2, 30, tzinfo=dt_tz.utc),
+        )
+
+        self.authenticate("admin_reports")
+        r_gt = self.client.get(
+            "/api/v1/reports/executive/?date_from=2026-06-14&date_to=2026-06-14&tz=America/Guatemala"
+        )
+        self.assertEqual(r_gt.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_gt.data["summary"]["total_logs"], 1)
+
+        r_utc = self.client.get(
+            "/api/v1/reports/executive/?date_from=2026-06-14&date_to=2026-06-14&tz=UTC"
+        )
+        self.assertEqual(r_utc.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_utc.data["summary"]["total_logs"], 0)
+
+        # MED-16: resumen de filtros con nombres reales y etiquetas en español (sin enums en inglés)
+        summary_text = _build_filters_summary_text(
+            {
+                "date_from": "2026-06-14",
+                "date_to": "2026-06-15",
+                "status": "SIGNED",
+                "service_type": "PREVENTIVE",
+                "technician": str(self.tech.id),
+                "client": str(self.client_obj.id),
+            },
+            organization=self.org,
+        )
+        self.assertIn("Estado: Firmada", summary_text)
+        self.assertIn("Servicio: Preventivo", summary_text)
+        self.assertIn(self.client_obj.name, summary_text)
+        self.assertNotIn("SIGNED", summary_text)
+        self.assertNotIn("PREVENTIVE", summary_text)
+
+        # PDF aclara alcance Servicio en Sitio y no imprime códigos en inglés
+        captured_html = []
+        real_html = _wp.HTML
+
+        def _capture(*args, **kwargs):
+            captured_html.append(kwargs.get("string", ""))
+            return real_html(*args, **kwargs)
+
+        with patch("reports.tasks.weasyprint.HTML", side_effect=_capture):
+            r_pdf = self.client.get(
+                f"/api/v1/reports/executive/?export=pdf&status=SIGNED&service_type=PREVENTIVE&client={self.client_obj.id}"
+            )
+        self.assertEqual(r_pdf.status_code, status.HTTP_200_OK)
+        self.assertIn("Servicio en Sitio (Bitácoras)", captured_html[0])
+        self.assertNotIn("(PREVENTIVE)", captured_html[0])
+        self.assertNotIn("cliente(s)", captured_html[0])
+        self.assertNotIn("sinc.", captured_html[0])
+        self.assertTrue(boundary_log.id)

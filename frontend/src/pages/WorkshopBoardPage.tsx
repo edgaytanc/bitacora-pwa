@@ -25,15 +25,18 @@ export function WorkshopBoardPage() {
   const wb = useWorkshopBoard();
 
   const showInitialSkeleton = wb.isLoading;
+  const showOfflineEmpty =
+    !showInitialSkeleton && !wb.isOnline && wb.orders.length === 0;
   const showNetworkError =
-    !showInitialSkeleton && Boolean(wb.loadError) && wb.orders.length === 0;
+    !showInitialSkeleton && !showOfflineEmpty && Boolean(wb.loadError) && wb.orders.length === 0;
   const showFilteredEmpty =
     !showInitialSkeleton &&
+    !showOfflineEmpty &&
     !showNetworkError &&
     wb.orders.length > 0 &&
     wb.filteredOrders.length === 0;
   const showTrueEmpty =
-    !showInitialSkeleton && !showNetworkError && wb.orders.length === 0;
+    !showInitialSkeleton && !showOfflineEmpty && !showNetworkError && wb.orders.length === 0;
 
   return (
     <div className="w-full min-w-0 space-y-5">
@@ -75,10 +78,29 @@ export function WorkshopBoardPage() {
 
       {/* Aviso offline */}
       {!wb.isOnline && (
-        <div className="flex items-center gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs font-medium text-ink">
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs font-medium text-ink"
+        >
           <CloudOff className="h-4 w-4 shrink-0 text-accent" />
           <span>
             Sin conexión a internet. Conéctate para registrar nuevas órdenes o mover tarjetas en el tablero de taller.
+          </span>
+        </div>
+      )}
+
+      {/* Aviso de truncado cuando el servidor supera el límite de paginación local */}
+      {wb.ordersTruncated && (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-card border border-cool/40 bg-cool-soft px-4 py-2.5 text-xs font-medium text-cool"
+        >
+          <Info className="h-4 w-4 shrink-0" />
+          <span>
+            Mostrando las primeras{' '}
+            <strong className="measured">{wb.orders.length}</strong> de{' '}
+            <strong className="measured">{wb.totalServerCount}</strong> órdenes registradas.
+            Usa la búsqueda o filtros para localizar órdenes más antiguas.
           </span>
         </div>
       )}
@@ -171,9 +193,25 @@ export function WorkshopBoardPage() {
         onClearFilters={wb.clearFilters}
       />
 
-      {/* Cuerpo principal: Skeleton / Error / Vacío / Kanban / Lista */}
+      {/* Cuerpo principal: Skeleton / Offline / Error / Vacío / Kanban / Lista */}
       {showInitialSkeleton ? (
         <WorkshopSkeleton variant="board" viewMode={wb.viewMode} />
+      ) : showOfflineEmpty ? (
+        <div
+          role="status"
+          className="surface-card border-dashed border-accent/50 px-6 py-12 text-center"
+        >
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-pill border border-accent/40 bg-accent-soft text-accent">
+            <CloudOff className="h-5 w-5" />
+          </div>
+          <h2 className="mx-auto mt-3 max-w-none text-base font-medium text-ink">
+            Sin conexión a internet
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted">
+            El tablero de Taller Interno requiere conexión con el servidor. Las órdenes se
+            cargarán automáticamente en cuanto recuperes señal.
+          </p>
+        </div>
       ) : showNetworkError ? (
         <div role="alert" className="surface-card border-bad/50 px-6 py-12 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-pill border border-bad/40 bg-bad-soft text-bad">

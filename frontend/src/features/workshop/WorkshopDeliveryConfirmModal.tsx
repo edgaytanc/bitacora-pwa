@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Plug,
   X,
 } from 'lucide-react';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import type { WorkshopOrder } from '../../types/workshop';
 import { formatOrderCode, formatQuetzales } from './utils';
 
@@ -27,31 +28,16 @@ export function WorkshopDeliveryConfirmModal({
   onGoToSignDelivery,
   onConfirmWithoutSignature,
 }: WorkshopDeliveryConfirmModalProps) {
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
   const primaryButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!order) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const rafId = window.requestAnimationFrame(() => {
-      primaryButtonRef.current?.focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [order]);
-
-  useEffect(() => {
-    if (!order) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [order, isSubmitting, onCancel]);
+  useDialogA11y({
+    open: Boolean(order),
+    containerRef: modalCardRef,
+    initialFocusRef: primaryButtonRef,
+    escapeDisabled: isSubmitting,
+    onEscape: onCancel,
+  });
 
   if (!order || typeof document === 'undefined') return null;
 
@@ -70,8 +56,10 @@ export function WorkshopDeliveryConfirmModal({
       className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
       <div
+        ref={modalCardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-card border border-rule-2 bg-paper-2 p-5 text-ink sm:rounded-card"
+        className="w-full max-w-md rounded-t-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none sm:rounded-card"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -99,7 +87,7 @@ export function WorkshopDeliveryConfirmModal({
             disabled={isSubmitting}
             onClick={onCancel}
             aria-label="Cancelar confirmación de entrega"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink lg:h-9 lg:w-9"
           >
             <X className="h-4 w-4" />
           </button>

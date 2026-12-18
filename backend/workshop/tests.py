@@ -1180,3 +1180,353 @@ class WorkshopAPITests(APITestCase):
                 "delivered_this_month_amount": "0.00",
             },
         )
+
+    def test_phase1_state_machine_locks_reopen_and_read_only_fields(self):
+        """CRIT-01: Máquina de estados, bloqueo 409 en DELIVERED/CANCELLED y reapertura controlada solo ADMIN."""
+        self.authenticate("ws_admin_a")
+        order_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(intake_signature=make_base64_png()),
+            format="json",
+        )
+        self.assertEqual(order_resp.status_code, status.HTTP_201_CREATED)
+        order_id = order_resp.data["id"]
+
+        # PATCH directo no puede alterar status, delivered_at ni delivery_signature
+        bypass_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/",
+            {
+                "status": WorkshopOrder.Status.DELIVERED,
+                "delivered_to_name": "Bypass",
+                "general_notes": "Nota válida",
+            },
+            format="json",
+        )
+        self.assertEqual(bypass_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(bypass_resp.data["status"], WorkshopOrder.Status.NEW)
+        self.assertEqual(bypass_resp.data["delivered_to_name"], "")
+
+        # Agregar un ítem y una foto antes de entregar
+        item_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/items/",
+            {"description": "Limpieza", "quantity": "1", "unit_price": "100.00"},
+            format="json",
+        )
+        item_id = item_resp.data["id"]
+        photo_resp = self.client.post(
+            f"/api/workshop/orders/{order_id}/photos/",
+            {
+                "image": make_test_image("before_deliver.png"),
+                "photo_type": WorkshopOrderPhoto.PhotoType.INTAKE,
+            },
+            format="multipart",
+        )
+        photo_id = photo_resp.data["id"]
+
+        # Entregar vía /status/
+        deliver_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {
+                "status": WorkshopOrder.Status.DELIVERED,
+                "delivered_to_name": "Ana Gómez",
+                "delivery_signature": make_base64_png(),
+                "notes": "Entregado al cliente.",
+            },
+            format="json",
+        )
+        self.assertEqual(deliver_resp.status_code, status.HTTP_200_OK)
+
+        # Mutaciones bloqueadas con 409 Conflict en DELIVERED
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/",
+                {"general_notes": "Alteración post-entrega"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/workshop/orders/{order_id}/items/",
+                {"description": "Extra", "quantity": "1", "unit_price": "50.00"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/items/{item_id}/",
+                {"unit_price": "999.00"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f"/api/workshop/orders/{order_id}/items/{item_id}/"
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/workshop/orders/{order_id}/photos/",
+                {
+                    "image": make_test_image("after_deliver.png"),
+                    "photo_type": WorkshopOrderPhoto.PhotoType.DELIVERY,
+                },
+                format="multipart",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f"/api/workshop/orders/{order_id}/photos/{photo_id}/"
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+
+        # Transición directa DELIVERED -> CANCELLED prohibida (409)
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/status/",
+                {"status": WorkshopOrder.Status.CANCELLED, "notes": "Intento"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+
+        # Técnico no puede reabrir DELIVERED -> 403
+        self.authenticate("ws_tech_a1")
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/status/",
+                {"status": WorkshopOrder.Status.IN_PROGRESS, "notes": "Garantía"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # ADMIN sin notas -> 400; con notas -> 200 y limpia entrega/firma previa
+        self.authenticate("ws_admin_a")
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/status/",
+                {"status": WorkshopOrder.Status.IN_PROGRESS, "notes": "   "},
+                format="json",
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        reopen_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {
+                "status": WorkshopOrder.Status.IN_PROGRESS,
+                "notes": "Reingreso por garantía de teclado.",
+            },
+            format="json",
+        )
+        self.assertEqual(reopen_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(reopen_resp.data["status"], WorkshopOrder.Status.IN_PROGRESS)
+        self.assertIsNone(reopen_resp.data["delivered_at"])
+        self.assertEqual(reopen_resp.data["delivered_to_name"], "")
+        self.assertIsNone(reopen_resp.data["delivery_signature"])
+
+        # Cancelar y verificar que CANCELLED -> DELIVERED está prohibido (409) y bloquea edición (409)
+        cancel_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/status/",
+            {"status": WorkshopOrder.Status.CANCELLED, "notes": "Cliente desistió"},
+            format="json",
+        )
+        self.assertEqual(cancel_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/status/",
+                {"status": WorkshopOrder.Status.DELIVERED, "notes": "Intento"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/workshop/orders/{order_id}/",
+                {"general_notes": "No debe editar cancelada"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+
+    def test_phase1_per_org_sequence_pdf_css_escape_password_mask_and_overflow(self):
+        """CRIT-02, CRIT-03, HIGH-06, HIGH-07 y MED-09."""
+        from django.template.loader import render_to_string
+        from workshop.pdf import render_workshop_order_pdf
+
+        # CRIT-03: Correlativo independiente por organización (ambas arrancan en A1001)
+        self.org_a.name = 'PC & Chips - "Pro"'
+        self.org_a.save(update_fields=["name"])
+
+        reception_a = User.objects.create_user(
+            username="ws_recep_phase1",
+            password="password123",
+            first_name="Laura",
+            last_name="Mostrador",
+            organization=self.org_a,
+            role=User.Role.RECEPTION,
+        )
+
+        order_a = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a1,
+            created_by=reception_a,
+            assigned_technician=None,
+            device_model="Lenovo Yoga",
+            device_password="PIN-9876",
+            reported_fault="No carga",
+        )
+        client_b = Client.objects.create(
+            organization=self.org_b,
+            name="Cliente Beta Taller",
+        )
+        order_b = WorkshopOrder.objects.create(
+            organization=self.org_b,
+            client=client_b,
+            created_by=self.admin_b,
+            assigned_technician=None,
+            device_model="Dell XPS",
+            reported_fault="Batería",
+        )
+        self.assertEqual(order_a.order_number, "A1001")
+        self.assertEqual(order_b.order_number, "A1001")
+        self.assertEqual(order_a.barcode_value, "TRX-A1001")
+        self.assertEqual(order_b.barcode_value, "TRX-A1001")
+
+        # CRIT-02, HIGH-07 y MED-09: PDF sin \u0026/\u002D, técnico "Sin asignar" (no recepcionista), PIN enmascarado
+        from core.security import escape_css_string
+
+        escaped_footer = escape_css_string(
+            f'{self.org_a.name} · Orden de Taller #{order_a.order_number} · TRAZIX'
+        )
+        self.assertIn("PC & Chips -", escaped_footer)
+        self.assertNotIn("u0026", escaped_footer)
+        self.assertNotIn("u002D", escaped_footer)
+
+        pdf_default = render_workshop_order_pdf(order_a)
+        self.assertTrue(pdf_default.startswith(b"%PDF-"))
+        pdf_with_pwd = render_workshop_order_pdf(order_a, include_password=True)
+        self.assertTrue(pdf_with_pwd.startswith(b"%PDF-"))
+
+        # Verificar HTML renderizado (técnico Sin asignar y contraseña oculta por defecto)
+        from unittest.mock import patch as _patch
+        import weasyprint as _wp
+
+        real_html = _wp.HTML
+        captured_html = []
+
+        def _capture_html(*args, **kwargs):
+            captured_html.append(kwargs.get("string", ""))
+            return real_html(*args, **kwargs)
+
+        with _patch("workshop.pdf.weasyprint.HTML", side_effect=_capture_html):
+            render_workshop_order_pdf(order_a)
+            render_workshop_order_pdf(order_a, include_password=True)
+
+        self.assertIn("Sin asignar", captured_html[0])
+        self.assertIn("Registrada (uso interno)", captured_html[0])
+        self.assertNotIn("PIN-9876", captured_html[0])
+        self.assertNotIn("u0026", captured_html[0])
+        self.assertNotIn("u002D", captured_html[0])
+        self.assertIn("PIN-9876", captured_html[1])
+
+        self.authenticate("ws_admin_a")
+        pdf_http = self.client.get(f"/api/workshop/orders/{order_a.id}/pdf/")
+        self.assertEqual(pdf_http.status_code, status.HTTP_200_OK)
+
+        # HIGH-06: Desbordamiento numérico en ítems -> 400 (no 500)
+        overflow_resp = self.client.post(
+            f"/api/workshop/orders/{order_a.id}/items/",
+            {
+                "description": "Desbordamiento",
+                "quantity": "99999999.00",
+                "unit_price": "999999.00",
+            },
+            format="json",
+        )
+        self.assertEqual(overflow_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # MED-09: recalculate_total actualiza updated_at
+        old_updated = order_a.updated_at
+        item_ok = self.client.post(
+            f"/api/workshop/orders/{order_a.id}/items/",
+            {"description": "Cargador USB-C", "quantity": "1", "unit_price": "250.00"},
+            format="json",
+        )
+        self.assertEqual(item_ok.status_code, status.HTTP_201_CREATED)
+        order_a.refresh_from_db()
+        self.assertGreaterEqual(order_a.updated_at, old_updated)
+
+        # MED-09: firma base64 > 1 MB rechazada con 400
+        oversized_b64 = "data:image/png;base64," + ("A" * (1_500_000))
+        oversized_resp = self.client.post(
+            "/api/workshop/orders/",
+            self._create_order_payload(intake_signature=oversized_b64),
+            format="json",
+        )
+        self.assertEqual(oversized_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # HIGH-07: Técnico puede auto-asignarse orden sin asignar, pero no reasignar a otro técnico
+        self.authenticate("ws_tech_a1")
+        self_claim = self.client.patch(
+            f"/api/workshop/orders/{order_a.id}/",
+            {"assigned_technician": str(self.tech_a1.id)},
+            format="json",
+        )
+        self.assertEqual(self_claim.status_code, status.HTTP_200_OK)
+        reassign_other = self.client.patch(
+            f"/api/workshop/orders/{order_a.id}/",
+            {"assigned_technician": str(self.tech_a2.id)},
+            format="json",
+        )
+        self.assertEqual(reassign_other.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_intake_signed_by_name_and_pdf_cleanups_phase2(self):
+        # HIGH-13 + LOW-04: intake_signed_by_name persistido, inmutable en PATCH y priorizado en PDF
+        from unittest.mock import patch as _patch
+        import weasyprint as _wp
+        from workshop.pdf import render_workshop_order_pdf
+        from workshop.pdf_config import get_workshop_legal_terms
+
+        self.authenticate("ws_admin_a")
+        payload = self._create_order_payload(
+            intake_signature=make_base64_png(),
+            intake_signed_by_name="Carlos Mensajero",
+        )
+        create_resp = self.client.post("/api/workshop/orders/", payload, format="json")
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(create_resp.data["intake_signed_by_name"], "Carlos Mensajero")
+        order_id = create_resp.data["id"]
+
+        # En PATCH, intake_signed_by_name es read_only (no se sobreescribe)
+        patch_resp = self.client.patch(
+            f"/api/workshop/orders/{order_id}/",
+            {"intake_signed_by_name": "Intruso"},
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_resp.data["intake_signed_by_name"], "Carlos Mensajero")
+
+        order = WorkshopOrder.objects.get(pk=order_id)
+        captured_html = []
+        real_html = _wp.HTML
+
+        def _capture(*args, **kwargs):
+            captured_html.append(kwargs.get("string", ""))
+            return real_html(*args, **kwargs)
+
+        with _patch("workshop.pdf.weasyprint.HTML", side_effect=_capture):
+            render_workshop_order_pdf(order)
+
+        self.assertIn("Carlos Mensajero", captured_html[0])
+
+        # LOW-04: cláusulas legales parametrizadas reflejan overrides
+        with self.settings(WORKSHOP_PDF_TERMS={"storage_fee_per_day": "Q12.50"}):
+            terms = get_workshop_legal_terms()
+            self.assertTrue(any("Q12.50" in c for c in terms["clauses"]))

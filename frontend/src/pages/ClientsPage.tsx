@@ -17,6 +17,7 @@ export function ClientsPage() {
   return (
     <div className="space-y-6">
       <ClientsHeader
+        isAdmin={isAdmin}
         isOnline={vm.isOnline}
         refreshing={vm.refreshing}
         onRefresh={() => void vm.handleRefresh()}
@@ -24,11 +25,15 @@ export function ClientsPage() {
       />
 
       {!vm.isOnline && (
-        <div className="flex items-center gap-2.5 rounded-card border border-accent/50 bg-accent-soft px-4 py-3 text-xs font-medium text-ink">
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-card border border-accent/50 bg-accent-soft px-4 py-3 text-xs font-medium text-ink"
+        >
           <CloudOff className="h-4 w-4 shrink-0 text-accent" />
           <span>
-            Modo sin conexión: puedes consultar y buscar clientes desde caché local. Conéctate para
-            crear, editar o cambiar el estado de clientes.
+            {isAdmin
+              ? 'Modo sin conexión: puedes consultar y buscar clientes desde caché local. Conéctate para crear, editar o cambiar el estado de clientes.'
+              : 'Modo sin conexión: puedes consultar y buscar clientes activos desde caché local. Conéctate para registrar o actualizar clientes.'}
           </span>
         </div>
       )}
@@ -76,6 +81,7 @@ export function ClientsPage() {
       )}
 
       <ClientsKpiStrip
+        isAdmin={isAdmin}
         isLoading={vm.isInitialLoading}
         counts={vm.counts}
         statusFilter={vm.statusFilter}
@@ -83,6 +89,7 @@ export function ClientsPage() {
       />
 
       <ClientsFiltersBar
+        isAdmin={isAdmin}
         search={vm.search}
         onSearchChange={vm.setSearch}
         statusFilter={vm.statusFilter}
@@ -97,6 +104,7 @@ export function ClientsPage() {
         <ClientsSkeleton />
       ) : vm.hasBlockingError || vm.isOfflineWithoutCache || vm.filteredClients.length === 0 ? (
         <ClientsEmptyOrErrorState
+          isAdmin={isAdmin}
           loadError={vm.loadError}
           isOnline={vm.isOnline}
           totalClients={vm.allClients.length}

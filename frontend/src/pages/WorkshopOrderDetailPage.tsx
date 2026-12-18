@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { Link, useBlocker, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -15,6 +16,7 @@ import {
 import type { CapturedPhotoItem } from '../components/CameraCapture';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   extractApiError,
   extractBlobApiError,
@@ -99,7 +101,7 @@ export function WorkshopOrderDetailPage() {
   const { isOnline } = useSync();
 
   const [order, setOrder] = useState<WorkshopOrderDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => isOnline);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
@@ -116,20 +118,67 @@ export function WorkshopOrderDetailPage() {
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [pdfLoadingMode, setPdfLoadingMode] = useState<'print' | 'download' | null>(null);
   const [showDeliveryPanel, setShowDeliveryPanel] = useState(false);
+  const [equipmentDirty, setEquipmentDirty] = useState(false);
+  const [diagnosisDirty, setDiagnosisDirty] = useState(false);
 
   const signaturesSectionRef = useRef<HTMLDivElement | null>(null);
   const pdfAbortRef = useRef<AbortController | null>(null);
   const pdfUrlsToRevokeRef = useRef<string[]>([]);
+  const blockerDialogRef = useRef<HTMLDivElement | null>(null);
+  const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const orderRef = useRef<WorkshopOrderDetail | null>(order);
+  orderRef.current = order;
+  const hasUnsavedChanges = equipmentDirty || diagnosisDirty;
+  const hasUnsavedChangesRef = useRef<boolean>(hasUnsavedChanges);
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
+  const prevOnlineRef = useRef<boolean>(isOnline);
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      hasUnsavedChanges &&
+      !savingOrder &&
+      !savingDiagnosis &&
+      currentLocation.pathname !== nextLocation.pathname
+  );
+
+  useDialogA11y({
+    open: blocker.state === 'blocked',
+    containerRef: blockerDialogRef,
+    initialFocusRef: keepEditingBtnRef,
+    onEscape: () => blocker.reset?.(),
+  });
+
+  useEffect(() => {
+    if (!hasUnsavedChanges || savingOrder || savingDiagnosis) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges, savingOrder, savingDiagnosis]);
 
   const loadOrder = useCallback(
-    async (signal?: AbortSignal, options?: { silent?: boolean; manual?: boolean }) => {
+    async (
+      signal?: AbortSignal,
+      options?: { silent?: boolean; manual?: boolean }
+    ): Promise<boolean> => {
       const silent = Boolean(options?.silent);
       const manual = Boolean(options?.manual);
 
       if (!id) {
         setLoading(false);
         setError('Identificador de orden inválido.');
-        return;
+        return false;
+      }
+
+      if (!isOnline) {
+        if (!silent) {
+          setLoading(false);
+          setError(null);
+        }
+        setRefreshing(false);
+        return false;
       }
 
       if (!silent) {
@@ -141,14 +190,15 @@ export function WorkshopOrderDetailPage() {
 
       try {
         const data = await fetchWorkshopOrderById(id, signal);
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
         setOrder(data);
         setError(null);
         if (manual) {
           setFeedback({ type: 'ok', text: 'Orden actualizada correctamente.' });
         }
+        return true;
       } catch (err) {
-        if (isAbortError(err) || signal?.aborted) return;
+        if (isAbortError(err) || signal?.aborted) return false;
         const msg = extractApiError(
           err,
           'No se pudo cargar el detalle de la orden de taller.'
@@ -158,6 +208,7 @@ export function WorkshopOrderDetailPage() {
         } else {
           setFeedback({ type: 'err', text: msg });
         }
+        return false;
       } finally {
         if (!signal?.aborted) {
           if (!silent) setLoading(false);
@@ -165,24 +216,45 @@ export function WorkshopOrderDetailPage() {
         }
       }
     },
-    [id]
+    [id, isOnline]
   );
 
   // Cargar orden al montar o cambiar :id
   useEffect(() => {
     const controller = new AbortController();
     setShowDeliveryPanel(false);
+    setEquipmentDirty(false);
+    setDiagnosisDirty(false);
     setFeedback(null);
     void loadOrder(controller.signal, { silent: false });
     return () => controller.abort();
-  }, [loadOrder]);
+  }, [id, loadOrder]);
+
+  // Auto-recarga limpia al recuperar conexión offline -> online (HIGH-09)
+  useEffect(() => {
+    const wasOnline = prevOnlineRef.current;
+    prevOnlineRef.current = isOnline;
+    if (!wasOnline && isOnline) {
+      if (!orderRef.current) {
+        const controller = new AbortController();
+        void loadOrder(controller.signal, { silent: false });
+        return () => controller.abort();
+      }
+      if (!hasUnsavedChangesRef.current) {
+        const controller = new AbortController();
+        void loadOrder(controller.signal, { silent: true });
+        return () => controller.abort();
+      }
+    }
+  }, [isOnline, loadOrder]);
 
   // Abrir automáticamente panel de entrega y firma cuando llega desde el tablero (?deliver=1)
   useEffect(() => {
     if (!order || searchParams.get('deliver') !== '1') return;
     if (
       canModifyWorkshopOrder(order, user?.id, isAdmin, isReception) &&
-      order.status !== 'DELIVERED'
+      order.status !== 'DELIVERED' &&
+      order.status !== 'CANCELLED'
     ) {
       setShowDeliveryPanel(true);
     }
@@ -312,7 +384,7 @@ export function WorkshopOrderDetailPage() {
 
   const handleConfirmDelivery = async (payload: {
     delivered_to_name: string;
-    delivery_signature: string;
+    delivery_signature: string | null;
     notes: string;
   }): Promise<boolean> => {
     if (!order || changingStatus) return false;
@@ -322,14 +394,18 @@ export function WorkshopOrderDetailPage() {
       const updated = await updateWorkshopOrderStatus(order.id, {
         status: 'DELIVERED',
         delivered_to_name: payload.delivered_to_name,
-        delivery_signature: payload.delivery_signature,
+        ...(payload.delivery_signature
+          ? { delivery_signature: payload.delivery_signature }
+          : {}),
         notes: payload.notes,
       });
       setOrder(updated);
       setShowDeliveryPanel(false);
       setFeedback({
         type: 'ok',
-        text: `Entrega registrada a nombre de ${payload.delivered_to_name}. La boleta PDF ya incluye la firma.`,
+        text: payload.delivery_signature
+          ? `Entrega registrada a nombre de ${payload.delivered_to_name}. La boleta PDF ya incluye la firma.`
+          : `Entrega registrada sin firma digital a nombre de ${payload.delivered_to_name}.`,
       });
       return true;
     } catch (err) {
@@ -350,8 +426,15 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await createWorkshopOrderItem(order.id, payload);
-      await loadOrder(undefined, { silent: true });
-      setFeedback({ type: 'ok', text: 'Ítem agregado a la orden.' });
+      const refreshed = await loadOrder(undefined, { silent: true });
+      if (refreshed) {
+        setFeedback({ type: 'ok', text: 'Ítem agregado a la orden.' });
+      } else {
+        setFeedback({
+          type: 'info',
+          text: 'Cambio guardado, pero no pudimos refrescar la orden. Pulsa Actualizar.',
+        });
+      }
       return true;
     } catch (err) {
       setFeedback({
@@ -370,8 +453,15 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await updateWorkshopOrderItem(order.id, itemId, payload);
-      await loadOrder(undefined, { silent: true });
-      setFeedback({ type: 'ok', text: 'Ítem actualizado y total recalculado.' });
+      const refreshed = await loadOrder(undefined, { silent: true });
+      if (refreshed) {
+        setFeedback({ type: 'ok', text: 'Ítem actualizado y total recalculado.' });
+      } else {
+        setFeedback({
+          type: 'info',
+          text: 'Cambio guardado, pero no pudimos refrescar la orden. Pulsa Actualizar.',
+        });
+      }
       return true;
     } catch (err) {
       setFeedback({
@@ -387,8 +477,15 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await deleteWorkshopOrderItem(order.id, itemId);
-      await loadOrder(undefined, { silent: true });
-      setFeedback({ type: 'ok', text: 'Ítem eliminado y total recalculado.' });
+      const refreshed = await loadOrder(undefined, { silent: true });
+      if (refreshed) {
+        setFeedback({ type: 'ok', text: 'Ítem eliminado y total recalculado.' });
+      } else {
+        setFeedback({
+          type: 'info',
+          text: 'Cambio guardado, pero no pudimos refrescar la orden. Pulsa Actualizar.',
+        });
+      }
       return true;
     } catch (err) {
       setFeedback({
@@ -402,12 +499,14 @@ export function WorkshopOrderDetailPage() {
   const handleUploadPhotos = async (
     category: WorkshopPhotoType,
     items: CapturedPhotoItem[]
-  ): Promise<boolean> => {
-    if (!order || items.length === 0 || uploadingPhotos) return false;
+  ): Promise<{ uploadedIds: string[]; failedCount: number }> => {
+    if (!order || items.length === 0 || uploadingPhotos) {
+      return { uploadedIds: [], failedCount: items.length };
+    }
     setUploadingPhotos(true);
     setFeedback(null);
 
-    let uploadedCount = 0;
+    const uploadedIds: string[] = [];
     let failedCount = 0;
     let lastErrorMessage: string | null = null;
 
@@ -419,41 +518,50 @@ export function WorkshopOrderDetailPage() {
             photo_type: category,
             caption: item.caption,
           });
-          uploadedCount += 1;
+          uploadedIds.push(item.id);
         } catch (err) {
           failedCount += 1;
           lastErrorMessage = extractApiError(err, 'Error al subir fotografía.');
         }
       }
 
+      const uploadedCount = uploadedIds.length;
+      let refreshed = true;
       if (uploadedCount > 0) {
-        await loadOrder(undefined, { silent: true });
+        refreshed = await loadOrder(undefined, { silent: true });
       }
 
       if (failedCount === 0) {
-        setFeedback({
-          type: 'ok',
-          text:
-            uploadedCount === 1
-              ? 'Fotografía subida correctamente.'
-              : `${uploadedCount} fotografías subidas correctamente.`,
-        });
-        return true;
+        if (refreshed) {
+          setFeedback({
+            type: 'ok',
+            text:
+              uploadedCount === 1
+                ? 'Fotografía subida correctamente.'
+                : `${uploadedCount} fotografías subidas correctamente.`,
+          });
+        } else {
+          setFeedback({
+            type: 'info',
+            text: 'Fotografías subidas, pero no pudimos refrescar la orden. Pulsa Actualizar.',
+          });
+        }
+        return { uploadedIds, failedCount: 0 };
       }
 
       if (uploadedCount > 0) {
         setFeedback({
           type: 'info',
-          text: `Se subieron ${uploadedCount} foto(s), pero ${failedCount} no pudieron cargarse${lastErrorMessage ? `: ${lastErrorMessage}` : '.'}`,
+          text: `Se subieron ${uploadedCount} foto(s), pero ${failedCount} no pudieron cargarse${lastErrorMessage ? `: ${lastErrorMessage}` : '.'} Conservamos las fallidas para reintentar.${refreshed ? '' : ' Pulsa Actualizar para ver las ya subidas.'}`,
         });
-        return true;
+        return { uploadedIds, failedCount };
       }
 
       setFeedback({
         type: 'err',
         text: lastErrorMessage || 'No se pudieron subir las fotografías seleccionadas.',
       });
-      return false;
+      return { uploadedIds, failedCount };
     } finally {
       setUploadingPhotos(false);
     }
@@ -465,8 +573,15 @@ export function WorkshopOrderDetailPage() {
     setFeedback(null);
     try {
       await deleteWorkshopOrderPhoto(order.id, photoId);
-      await loadOrder(undefined, { silent: true });
-      setFeedback({ type: 'ok', text: 'Fotografía eliminada.' });
+      const refreshed = await loadOrder(undefined, { silent: true });
+      if (refreshed) {
+        setFeedback({ type: 'ok', text: 'Fotografía eliminada.' });
+      } else {
+        setFeedback({
+          type: 'info',
+          text: 'Cambio guardado, pero no pudimos refrescar la orden. Pulsa Actualizar.',
+        });
+      }
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -486,26 +601,49 @@ export function WorkshopOrderDetailPage() {
     const controller = new AbortController();
     pdfAbortRef.current = controller;
 
+    // Pre-abrir pestaña síncronamente antes del await para evitar bloqueo de popups en Safari iOS/macOS (HIGH-09)
+    let printWindow: Window | null = null;
+    if (mode === 'print') {
+      printWindow = window.open('', '_blank');
+      if (printWindow) {
+        try {
+          printWindow.opener = null;
+          printWindow.document.title = `Generando boleta #${order.order_number}…`;
+        } catch {
+          // Ignorar si el navegador restringe acceso al documento inicial
+        }
+      }
+    }
+
     try {
       const pdfBlob = await downloadWorkshopOrderPdf(order.id, {
         download: mode === 'download',
         signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        if (printWindow && !printWindow.closed) printWindow.close();
+        return;
+      }
 
       const url = URL.createObjectURL(pdfBlob);
       pdfUrlsToRevokeRef.current.push(url);
+      // Mantener ObjectURL activo 10 minutos (y revocar al desmontar) para soportar impresión diferida (HIGH-09)
       window.setTimeout(() => {
         URL.revokeObjectURL(url);
         pdfUrlsToRevokeRef.current = pdfUrlsToRevokeRef.current.filter((u) => u !== url);
-      }, 60_000);
+      }, 600_000);
 
       const filename = `orden_taller_${order.order_number}.pdf`;
 
       if (mode === 'print') {
-        const opened = window.open(url, '_blank', 'noopener,noreferrer');
-        if (!opened) {
-          // Fallback a descarga directa si el navegador bloquea ventanas emergentes
+        if (printWindow && !printWindow.closed) {
+          printWindow.location.href = url;
+          setFeedback({
+            type: 'ok',
+            text: `Boleta ${formatOrderCode(order.order_number)} abierta lista para imprimir.`,
+          });
+        } else {
+          // Fallback a descarga directa si el navegador bloqueó o cerró la ventana emergente
           const link = document.createElement('a');
           link.href = url;
           link.download = filename;
@@ -515,11 +653,6 @@ export function WorkshopOrderDetailPage() {
           setFeedback({
             type: 'info',
             text: 'Boleta PDF descargada (el navegador bloqueó abrirla en nueva pestaña).',
-          });
-        } else {
-          setFeedback({
-            type: 'ok',
-            text: `Boleta ${formatOrderCode(order.order_number)} abierta lista para imprimir.`,
           });
         }
       } else {
@@ -535,6 +668,9 @@ export function WorkshopOrderDetailPage() {
         });
       }
     } catch (err) {
+      if (printWindow && !printWindow.closed) {
+        printWindow.close();
+      }
       if (controller.signal.aborted || isAbortError(err)) return;
       const msg = await extractBlobApiError(
         err,
@@ -550,6 +686,41 @@ export function WorkshopOrderDetailPage() {
 
   if (loading) {
     return <WorkshopOrderDetailSkeleton />;
+  }
+
+  if (!order && !isOnline) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Link to="/workshop" className="btn-secondary">
+          <ArrowLeft className="h-4 w-4" />
+          <span>Volver al tablero</span>
+        </Link>
+        <div
+          role="status"
+          className="surface-card space-y-3 border-dashed border-accent/50 p-8 text-center"
+        >
+          <CloudOff className="mx-auto h-6 w-6 text-accent" />
+          <h1 className="mx-auto max-w-none text-base font-medium text-ink">
+            Sin conexión a internet
+          </h1>
+          <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
+            El detalle de esta orden de taller requiere conexión con el servidor. Se cargará
+            automáticamente en cuanto recuperes señal.
+          </p>
+          <div className="pt-1">
+            <button
+              type="button"
+              disabled={!isOnline}
+              onClick={() => void loadOrder(undefined, { silent: false })}
+              className="btn-primary text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Reintentar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (error || !order) {
@@ -570,6 +741,7 @@ export function WorkshopOrderDetailPage() {
           <div className="pt-1">
             <button
               type="button"
+              disabled={!isOnline}
               onClick={() => void loadOrder(undefined, { silent: false })}
               className="btn-primary text-xs"
             >
@@ -583,7 +755,8 @@ export function WorkshopOrderDetailPage() {
   }
 
   const canModify = canModifyWorkshopOrder(order, user?.id, isAdmin, isReception);
-  const canEditOrderContent = canModify && order.status !== 'DELIVERED';
+  const canEditOrderContent =
+    canModify && order.status !== 'DELIVERED' && order.status !== 'CANCELLED';
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -708,9 +881,10 @@ export function WorkshopOrderDetailPage() {
             order={order}
             canEdit={canEditOrderContent}
             isOnline={isOnline}
-            isAdmin={isAdmin || isReception}
+            canReassignTechnician={isAdmin || isReception}
             isSaving={savingOrder}
             assignableTechnicians={assignableTechnicians}
+            onDirtyChange={setEquipmentDirty}
             onSaveOrder={handleSaveOrderDetails}
           />
 
@@ -731,6 +905,7 @@ export function WorkshopOrderDetailPage() {
             canEdit={canEditOrderContent}
             isOnline={isOnline}
             isSaving={savingDiagnosis}
+            onDirtyChange={setDiagnosisDirty}
             onSaveDiagnosis={handleSaveDiagnosis}
           />
 
@@ -762,8 +937,10 @@ export function WorkshopOrderDetailPage() {
         <WorkshopOrderSidebar
           order={order}
           canModify={canModify}
+          isAdmin={isAdmin}
           isOnline={isOnline}
           changingStatus={changingStatus}
+          showDeliveryPanel={showDeliveryPanel}
           pdfLoadingMode={pdfLoadingMode}
           onRequestStatusChange={handleStatusChange}
           onOpenDeliveryFlow={() => setShowDeliveryPanel(true)}
@@ -771,6 +948,63 @@ export function WorkshopOrderDetailPage() {
           onDownloadPdf={() => void handlePdfAction('download')}
         />
       </div>
+
+      {/* Modal de confirmación por cambios sin guardar en ficha o diagnóstico (MED-08) */}
+      {blocker.state === 'blocked' &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="workshop-unsaved-changes-title"
+            onClick={() => blocker.reset?.()}
+            className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
+          >
+            <div
+              ref={blockerDialogRef}
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill border border-accent/40 bg-accent-soft text-accent">
+                  <AlertTriangle className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2
+                    id="workshop-unsaved-changes-title"
+                    className="max-w-none text-base font-medium text-ink"
+                  >
+                    Tienes cambios sin guardar
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                    Hay ediciones pendientes en la ficha del equipo o en el diagnóstico técnico. Si
+                    sales ahora, esos cambios se perderán.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-rule pt-4">
+                <button
+                  ref={keepEditingBtnRef}
+                  type="button"
+                  onClick={() => blocker.reset?.()}
+                  className="btn-primary"
+                >
+                  Seguir editando
+                </button>
+                <button
+                  type="button"
+                  onClick={() => blocker.proceed?.()}
+                  className="btn-secondary"
+                >
+                  Salir sin guardar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

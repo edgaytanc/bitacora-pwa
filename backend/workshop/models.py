@@ -8,8 +8,26 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import Max, Sum
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils import timezone
 
 from logs.models import Client, Organization
+
+
+def _delete_field_file_on_commit(file_field) -> None:
+    """Elimina un archivo en storage al confirmar la transacción para evitar huérfanos."""
+    if not file_field or not getattr(file_field, "name", None):
+        return
+    file_name = file_field.name
+    storage = file_field.storage
+
+    def _cleanup():
+        try:
+            if storage and storage.exists(file_name):
+                storage.delete(file_name)
+        except OSError:
+            pass
+
+    transaction.on_commit(_cleanup)
 
 
 def workshop_intake_signature_upload_to(instance, filename):
@@ -47,12 +65,10 @@ class WorkshopOrder(models.Model):
     sequence_number = models.PositiveIntegerField(
         "Secuencia correlativa",
         editable=False,
-        unique=True,
     )
     order_number = models.CharField(
         "Número de orden",
         max_length=20,
-        unique=True,
         editable=False,
     )
     client = models.ForeignKey(
@@ -109,6 +125,9 @@ class WorkshopOrder(models.Model):
         null=True,
         blank=True,
     )
+    intake_signed_by_name = models.CharField(
+        "Firmado en recepción por", max_length=150, blank=True
+    )
     delivery_signature = models.ImageField(
         "Firma de entrega",
         upload_to=workshop_delivery_signature_upload_to,
@@ -123,7 +142,6 @@ class WorkshopOrder(models.Model):
     barcode_value = models.CharField(
         "Código de barras",
         max_length=64,
-        unique=True,
         editable=False,
     )
     total_amount = models.DecimalField(
@@ -149,6 +167,20 @@ class WorkshopOrder(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Orden de taller"
         verbose_name_plural = "Órdenes de taller"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "sequence_number"],
+                name="unique_workshop_seq_per_org",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "order_number"],
+                name="unique_workshop_order_number_per_org",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "barcode_value"],
+                name="unique_workshop_barcode_per_org",
+            ),
+        ]
         indexes = [
             models.Index(
                 fields=["organization", "status"],
@@ -176,7 +208,11 @@ class WorkshopOrder(models.Model):
         total = Decimal(total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         self.total_amount = total
         if save and self.pk:
-            WorkshopOrder.objects.filter(pk=self.pk).update(total_amount=total)
+            now = timezone.now()
+            self.updated_at = now
+            WorkshopOrder.objects.filter(pk=self.pk).update(
+                total_amount=total, updated_at=now
+            )
         return total
 
     def save(self, *args, **kwargs):
@@ -193,10 +229,13 @@ class WorkshopOrder(models.Model):
                             Organization.objects.select_for_update().get(
                                 pk=self.organization_id
                             )
+                        seq_qs = WorkshopOrder.objects.all()
+                        if self.organization_id:
+                            seq_qs = seq_qs.filter(organization_id=self.organization_id)
                         last_seq = (
-                            WorkshopOrder.objects.aggregate(
-                                max_val=Max("sequence_number")
-                            ).get("max_val")
+                            seq_qs.aggregate(max_val=Max("sequence_number")).get(
+                                "max_val"
+                            )
                             or 1000
                         )
                         next_seq = last_seq + 1
@@ -314,6 +353,17 @@ class WorkshopOrderPhoto(models.Model):
 
     def __str__(self):
         return f"Foto {self.photo_type} - {self.order.order_number}"
+
+
+@receiver(post_delete, sender=WorkshopOrderPhoto)
+def _delete_workshop_photo_file_on_delete(sender, instance, **kwargs):
+    _delete_field_file_on_commit(instance.image)
+
+
+@receiver(post_delete, sender=WorkshopOrder)
+def _delete_workshop_order_signatures_on_delete(sender, instance, **kwargs):
+    _delete_field_file_on_commit(instance.intake_signature)
+    _delete_field_file_on_commit(instance.delivery_signature)
 
 
 class WorkshopStatusHistory(models.Model):

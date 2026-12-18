@@ -53,6 +53,11 @@ const CATEGORY_BADGE_MAP: Record<WorkshopPhotoType, string> = {
   DELIVERY: 'border-ok/40 bg-ok-soft text-ok',
 };
 
+export interface WorkshopPhotoUploadResult {
+  uploadedIds: string[];
+  failedCount: number;
+}
+
 interface WorkshopPhotoGallerySectionProps {
   photos: WorkshopOrderPhoto[];
   canEdit: boolean;
@@ -62,7 +67,7 @@ interface WorkshopPhotoGallerySectionProps {
   onUploadPhotos: (
     category: WorkshopPhotoType,
     items: CapturedPhotoItem[]
-  ) => Promise<boolean>;
+  ) => Promise<WorkshopPhotoUploadResult>;
   onDeletePhoto: (photoId: string) => Promise<void>;
 }
 
@@ -130,14 +135,18 @@ export function WorkshopPhotoGallerySection({
 
   const handleConfirmUpload = async () => {
     if (pendingPhotos.length === 0 || uploadingPhotos) return;
-    const ok = await onUploadPhotos(uploadCategory, pendingPhotos);
-    if (ok) {
-      setPendingPhotos([]);
-      setDiscardUploaderConfirm(false);
-      setShowUploader(false);
+    const { uploadedIds, failedCount } = await onUploadPhotos(uploadCategory, pendingPhotos);
+    if (uploadedIds.length > 0) {
+      const uploadedSet = new Set(uploadedIds);
+      setPendingPhotos((prev) => prev.filter((item) => !uploadedSet.has(item.id)));
       if (activeFilter !== 'ALL' && activeFilter !== uploadCategory) {
         setActiveFilter(uploadCategory);
       }
+    }
+    if (failedCount === 0) {
+      setPendingPhotos([]);
+      setDiscardUploaderConfirm(false);
+      setShowUploader(false);
     }
   };
 

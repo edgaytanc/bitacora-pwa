@@ -83,6 +83,11 @@ export function AssignmentsFilterBar({
           type="search"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
+          aria-label={
+            isAdmin
+              ? 'Buscar asignaciones por servicio, cliente, ubicación o técnico'
+              : 'Buscar asignaciones por servicio, cliente, ubicación o equipo'
+          }
           placeholder={
             isAdmin
               ? 'Buscar por servicio, cliente, ubicación o técnico…'

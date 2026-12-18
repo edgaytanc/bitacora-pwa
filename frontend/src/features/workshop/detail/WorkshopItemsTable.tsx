@@ -27,10 +27,46 @@ interface WorkshopItemsTableProps {
   onDeleteItem: (itemId: string) => Promise<boolean>;
 }
 
-function parseNonNegativeNumber(raw: string): number {
-  const normalized = raw.replace(',', '.').trim();
-  const num = Number.parseFloat(normalized);
-  return Number.isFinite(num) ? num : 0;
+const MAX_WORKSHOP_AMOUNT = 9_999_999_999.99;
+
+function parseStrictNonNegativeNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Formato con separadores de miles y decimal opcional (ej. 1,250 o 1,250.50)
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed)) {
+    const num = Number.parseFloat(trimmed.replace(/,/g, ''));
+    return Number.isFinite(num) ? num : null;
+  }
+
+  // Formato con coma decimal (ej. 12,50 o 0,5)
+  if (/^\d+,\d{1,2}$/.test(trimmed)) {
+    const num = Number.parseFloat(trimmed.replace(',', '.'));
+    return Number.isFinite(num) ? num : null;
+  }
+
+  // Formato numérico estándar (ej. 1250, 1250.50, .5)
+  if (/^\d+(\.\d+)?$/.test(trimmed) || /^\.\d+$/.test(trimmed)) {
+    const num = Number.parseFloat(trimmed);
+    return Number.isFinite(num) ? num : null;
+  }
+
+  return null;
+}
+
+function multiplyExactCents(qty: number, price: number): number {
+  const qtyScaled = Math.round(qty * 100);
+  const priceScaled = Math.round(price * 100);
+  return Math.floor((qtyScaled * priceScaled + 5000) / 10000);
+}
+
+function amountToCents(raw: string): number {
+  const num = Number.parseFloat(raw);
+  return Number.isFinite(num) ? Math.round(num * 100) : 0;
+}
+
+function parsePreviewNumber(raw: string): number {
+  return parseStrictNonNegativeNumber(raw) ?? 0;
 }
 
 function formatQtyDisplay(raw: string): string {
@@ -96,26 +132,26 @@ export function WorkshopItemsTable({
   };
 
   const newSubtotalPreview = useMemo(() => {
-    const qty = Math.max(0, parseNonNegativeNumber(newQty));
-    const price = Math.max(0, parseNonNegativeNumber(newPrice));
-    return Math.round(qty * price * 100) / 100;
+    const qty = Math.max(0, parsePreviewNumber(newQty));
+    const price = Math.max(0, parsePreviewNumber(newPrice));
+    return multiplyExactCents(qty, price) / 100;
   }, [newQty, newPrice]);
 
   const editSubtotalPreview = useMemo(() => {
-    const qty = Math.max(0, parseNonNegativeNumber(editQty));
-    const price = Math.max(0, parseNonNegativeNumber(editPrice));
-    return Math.round(qty * price * 100) / 100;
+    const qty = Math.max(0, parsePreviewNumber(editQty));
+    const price = Math.max(0, parsePreviewNumber(editPrice));
+    return multiplyExactCents(qty, price) / 100;
   }, [editQty, editPrice]);
 
-  // Total calculado inmediatamente (incluyendo vista previa de fila en edición)
+  // Total calculado inmediatamente en centavos enteros para evitar error binario IEEE-754 (LOW-04)
   const liveTotal = useMemo(() => {
-    return items.reduce((acc, item) => {
+    const totalCents = items.reduce((acc, item) => {
       if (item.id === editingId) {
-        return acc + editSubtotalPreview;
+        return acc + Math.round(editSubtotalPreview * 100);
       }
-      const sub = Number.parseFloat(item.subtotal);
-      return acc + (Number.isFinite(sub) ? sub : 0);
+      return acc + amountToCents(item.subtotal);
     }, 0);
+    return totalCents / 100;
   }, [items, editingId, editSubtotalPreview]);
 
   const handleStartEdit = (item: WorkshopOrderItem) => {
@@ -136,18 +172,37 @@ export function WorkshopItemsTable({
     if (savingEditId) return;
     setFormError(null);
 
-    const qtyNum = parseNonNegativeNumber(editQty);
-    const priceNum = parseNonNegativeNumber(editPrice);
     if (!editDesc.trim()) {
       setFormError('La descripción del trabajo o repuesto es obligatoria.');
       return;
     }
-    if (qtyNum <= 0) {
-      setFormError('Las unidades deben ser mayores a 0.');
+    if (!editPrice.trim()) {
+      setFormError('Ingresa el precio unitario (usa 0 si no tiene costo).');
       return;
     }
-    if (priceNum < 0) {
-      setFormError('El precio unitario no puede ser negativo.');
+
+    const qtyNum = parseStrictNonNegativeNumber(editQty);
+    const priceNum = parseStrictNonNegativeNumber(editPrice);
+    if (qtyNum === null || qtyNum <= 0) {
+      setFormError('Ingresa una cantidad válida mayor a 0.');
+      return;
+    }
+    if (priceNum === null || priceNum < 0) {
+      setFormError('Ingresa un precio unitario válido (ej. 150.00 o 1,250.00).');
+      return;
+    }
+
+    const subtotal = multiplyExactCents(qtyNum, priceNum) / 100;
+    if (subtotal > MAX_WORKSHOP_AMOUNT) {
+      setFormError('El subtotal excede el monto máximo permitido (Q 9,999,999,999.99).');
+      return;
+    }
+    const otherTotalCents = items.reduce((acc, item) => {
+      if (item.id === itemId) return acc;
+      return acc + amountToCents(item.subtotal);
+    }, 0);
+    if ((otherTotalCents + Math.round(subtotal * 100)) / 100 > MAX_WORKSHOP_AMOUNT) {
+      setFormError('El total acumulado de la orden excede el monto máximo permitido.');
       return;
     }
 
@@ -187,19 +242,31 @@ export function WorkshopItemsTable({
       return;
     }
 
-    const qtyNum = parseNonNegativeNumber(newQty);
-    const priceNum = parseNonNegativeNumber(newPrice === '' ? '0' : newPrice);
-
     if (!newDesc.trim()) {
       setFormError('Ingresa la descripción del trabajo o pieza de repuesto.');
       return;
     }
-    if (qtyNum <= 0) {
-      setFormError('Las unidades deben ser mayores a 0.');
+
+    const qtyNum = parseStrictNonNegativeNumber(newQty);
+    const priceNum =
+      newPrice.trim() === '' ? 0 : parseStrictNonNegativeNumber(newPrice);
+
+    if (qtyNum === null || qtyNum <= 0) {
+      setFormError('Ingresa una cantidad válida mayor a 0.');
       return;
     }
-    if (priceNum < 0) {
-      setFormError('El precio unitario no puede ser negativo.');
+    if (priceNum === null || priceNum < 0) {
+      setFormError('Ingresa un precio unitario válido (ej. 150.00 o 1,250.00).');
+      return;
+    }
+
+    const subtotal = multiplyExactCents(qtyNum, priceNum) / 100;
+    if (subtotal > MAX_WORKSHOP_AMOUNT) {
+      setFormError('El subtotal excede el monto máximo permitido (Q 9,999,999,999.99).');
+      return;
+    }
+    if ((Math.round(liveTotal * 100) + Math.round(subtotal * 100)) / 100 > MAX_WORKSHOP_AMOUNT) {
+      setFormError('El total acumulado de la orden excede el monto máximo permitido.');
       return;
     }
 
@@ -294,11 +361,16 @@ export function WorkshopItemsTable({
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-muted">
+                      <label
+                        htmlFor={`edit-item-qty-${item.id}`}
+                        className="mb-1 block text-[11px] font-medium text-muted"
+                      >
                         Unidades
                       </label>
                       <input
+                        id={`edit-item-qty-${item.id}`}
                         type="number"
+                        inputMode="decimal"
                         step="0.01"
                         min="0.01"
                         value={editQty}
@@ -309,11 +381,16 @@ export function WorkshopItemsTable({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-muted">
+                      <label
+                        htmlFor={`edit-item-price-${item.id}`}
+                        className="mb-1 block text-[11px] font-medium text-muted"
+                      >
                         Precio (Q)
                       </label>
                       <input
+                        id={`edit-item-price-${item.id}`}
                         type="number"
+                        inputMode="decimal"
                         step="0.01"
                         min="0"
                         value={editPrice}
@@ -493,6 +570,7 @@ export function WorkshopItemsTable({
                       <td className="px-2 py-2">
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           min="0.01"
                           value={editQty}
@@ -505,6 +583,7 @@ export function WorkshopItemsTable({
                       <td className="px-2 py-2">
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           min="0"
                           value={editPrice}
@@ -649,6 +728,7 @@ export function WorkshopItemsTable({
       {/* Formulario rápido para agregar ítem */}
       {canEdit && (
         <form
+          noValidate
           onSubmit={(e) => void handleAddSubmit(e)}
           className="space-y-3 rounded-card border border-rule bg-paper-3 p-3.5"
         >
@@ -686,6 +766,7 @@ export function WorkshopItemsTable({
                 <input
                   id="new-item-qty"
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0.01"
                   value={newQty}
@@ -704,6 +785,7 @@ export function WorkshopItemsTable({
                 <input
                   id="new-item-price"
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0"
                   value={newPrice}

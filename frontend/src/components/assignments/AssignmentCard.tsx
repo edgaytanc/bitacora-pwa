@@ -32,6 +32,7 @@ import {
   getScheduleUrgency,
   type ScheduleUrgencyInfo,
 } from '../../utils/assignmentSchedule';
+import { copyTextWithFallback } from '../../utils/clipboard';
 
 interface AssignmentCardProps {
   item: LocalServiceAssignment;
@@ -142,11 +143,9 @@ export function AssignmentCard({
 
   const handleCopyAddress = async () => {
     if (!copyAddressPayload) return;
-    try {
-      await navigator.clipboard.writeText(copyAddressPayload);
+    const ok = await copyTextWithFallback(copyAddressPayload);
+    if (ok) {
       setCopiedAddress(true);
-    } catch {
-      // Ignorar si el navegador bloquea clipboard sin HTTPS/permiso
     }
   };
 
@@ -227,24 +226,24 @@ export function AssignmentCard({
           <div className="grid grid-cols-1 gap-x-5 gap-y-2.5 rounded-pill border border-rule bg-paper-3 px-3.5 py-3 text-xs sm:grid-cols-2">
             <div className="flex items-start gap-2">
               <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-medium text-ink">{item.clientName}</p>
                 {(item.clientContactName || item.clientPhone) && (
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
                     {item.clientContactName && <span>{item.clientContactName}</span>}
                     {item.clientPhone &&
                       (telHref ? (
                         <a
                           href={telHref}
-                          className="measured inline-flex items-center gap-1 rounded border border-rule bg-paper-2 px-1.5 py-0.5 font-medium text-ink transition-colors duration-micro hover:border-accent hover:text-accent"
+                          className="measured inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-rule-2 bg-paper-2 px-3 py-1.5 text-xs font-medium text-ink transition-colors duration-micro hover:border-accent hover:text-accent lg:min-h-[30px] lg:px-2.5 lg:py-1 lg:text-[11px]"
                           aria-label={`Llamar a ${item.clientName} al ${item.clientPhone}`}
                         >
-                          <Phone className="h-2.5 w-2.5 text-accent" />
+                          <Phone className="h-3.5 w-3.5 shrink-0 text-accent lg:h-3 lg:w-3" />
                           <span>{item.clientPhone}</span>
                         </a>
                       ) : (
                         <span className="measured inline-flex items-center gap-1 text-ink-2">
-                          <Phone className="h-2.5 w-2.5 text-muted" />
+                          <Phone className="h-3 w-3 text-muted" />
                           {item.clientPhone}
                         </span>
                       ))}
@@ -261,29 +260,29 @@ export function AssignmentCard({
                   <p className="mt-0.5 text-[11px] text-muted">{item.clientAddress}</p>
                 )}
                 {hasAddress && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <a
                       href={buildMapsHref(item.locationNotes, item.clientAddress, item.clientName)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded border border-rule bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-cool transition-colors duration-micro hover:border-cool"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-rule-2 bg-paper-2 px-3 py-1.5 text-xs font-medium text-cool transition-colors duration-micro hover:border-cool hover:bg-cool-soft lg:min-h-[30px] lg:px-2.5 lg:py-1 lg:text-[11px]"
                     >
-                      <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 lg:h-3 lg:w-3" />
                       <span>Abrir en Maps</span>
                     </a>
                     <button
                       type="button"
                       onClick={() => void handleCopyAddress()}
-                      className="inline-flex items-center gap-1 rounded border border-rule bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-2 transition-colors duration-micro hover:border-rule-2 hover:text-ink"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-rule-2 bg-paper-2 px-3 py-1.5 text-xs font-medium text-ink-2 transition-colors duration-micro hover:border-ink-2 hover:text-ink lg:min-h-[30px] lg:px-2.5 lg:py-1 lg:text-[11px]"
                     >
                       {copiedAddress ? (
                         <>
-                          <Check className="h-2.5 w-2.5 shrink-0 text-ok" />
+                          <Check className="h-3.5 w-3.5 shrink-0 text-ok lg:h-3 lg:w-3" />
                           <span className="text-ok">Copiada</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="h-2.5 w-2.5 shrink-0" />
+                          <Copy className="h-3.5 w-3.5 shrink-0 lg:h-3 lg:w-3" />
                           <span>Copiar</span>
                         </>
                       )}

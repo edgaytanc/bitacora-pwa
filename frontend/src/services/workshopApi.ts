@@ -84,25 +84,37 @@ export async function fetchWorkshopOrders(
   return data;
 }
 
+export interface FetchAllWorkshopOrdersResult {
+  items: WorkshopOrder[];
+  complete: boolean;
+  totalCount: number;
+}
+
 export async function fetchAllWorkshopOrders(
   filters?: Omit<WorkshopOrderFilters, 'page'>,
   signal?: AbortSignal
-): Promise<WorkshopOrder[]> {
-  const orders: WorkshopOrder[] = [];
+): Promise<FetchAllWorkshopOrdersResult> {
+  const items: WorkshopOrder[] = [];
   let page = 1;
   let hasNext = true;
+  let totalCount = 0;
 
   while (hasNext && page <= 25) {
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
     const data = await fetchWorkshopOrders({ ...filters, page }, signal);
-    orders.push(...data.results);
+    items.push(...data.results);
+    totalCount = data.count;
     hasNext = Boolean(data.next);
     page += 1;
   }
 
-  return orders;
+  return {
+    items,
+    complete: !hasNext,
+    totalCount: Math.max(totalCount, items.length),
+  };
 }
 
 export async function fetchWorkshopOrderById(

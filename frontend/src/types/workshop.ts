@@ -87,6 +87,7 @@ export interface WorkshopOrder {
   technical_diagnosis?: string;
   resolution_notes?: string;
   intake_signature?: string | null;
+  intake_signed_by_name?: string;
   delivery_signature?: string | null;
   items?: WorkshopOrderItem[];
   photos?: WorkshopOrderPhoto[];
@@ -101,6 +102,7 @@ export interface WorkshopOrderDetail extends WorkshopOrder {
   technical_diagnosis: string;
   resolution_notes: string;
   intake_signature: string | null;
+  intake_signed_by_name: string;
   delivery_signature: string | null;
   items: WorkshopOrderItem[];
   photos: WorkshopOrderPhoto[];
@@ -145,6 +147,7 @@ export interface CreateWorkshopOrderPayload {
   technical_diagnosis?: string;
   resolution_notes?: string;
   intake_signature?: string | null;
+  intake_signed_by_name?: string;
 }
 
 export type UpdateWorkshopOrderPayload = Partial<CreateWorkshopOrderPayload> & {

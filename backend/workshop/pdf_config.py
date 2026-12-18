@@ -1,25 +1,24 @@
 """
 Configuración personalizable para la Boleta de Orden de Taller (PDF).
 
-Permite personalizar los datos de la empresa y las cláusulas/tarifas legales
-por cliente mediante:
-1. Variables de entorno (`WORKSHOP_PDF_*`) o atributos en `django.conf.settings`.
-2. Fallback automático a los datos de la `Organization` registrada en base de datos
-   (nombre, NIT/Tax ID, dirección, teléfono, correo y logotipo).
+Prioriza siempre los datos guardados en la `Organization` de base de datos
+(nombre, NIT/Tax ID, dirección, teléfono, correo y logotipo), manteniendo
+variables de entorno (`WORKSHOP_PDF_*`), `django.conf.settings` y defaults
+estáticos únicamente como fallback si un campo está vacío.
 """
 
 import os
 from django.conf import settings
 
 
-# --- Datos de empresa por defecto (override opcional por despliegue/cliente) ---
+# --- Datos de empresa por defecto (fallback únicamente si Organization tiene el campo vacío) ---
 DEFAULT_COMPANY_CONFIG = {
-    "name": "",  # Si está vacío, usa `order.organization.name`
+    "name": "TRAZIX",
     "tagline": "Centro de Servicio Técnico y Taller Especializado",
-    "tax_id": "",  # Si está vacío, usa `order.organization.tax_id`
-    "address": "",  # Si está vacío, usa `order.organization.address`
-    "phone": "",  # Si está vacío, usa `order.organization.phone`
-    "email": "",  # Si está vacío, usa `order.organization.email`
+    "tax_id": "",
+    "address": "",
+    "phone": "",
+    "email": "",
     "website": "",
     "currency_symbol": "Q",
 }
@@ -33,25 +32,39 @@ DEFAULT_WORKSHOP_TERMS = {
     "regular_diagnosis_days": "1-3 días hábiles",
     "electronic_diagnosis_fee": "Q390.00",
     "electronic_diagnosis_days": "3-10 días hábiles",
-    "clauses": [
+}
+
+
+def _build_default_clauses(terms: dict) -> list[str]:
+    quote_days = terms.get("quote_validity_days", DEFAULT_WORKSHOP_TERMS["quote_validity_days"])
+    storage_fee = terms.get("storage_fee_per_day", DEFAULT_WORKSHOP_TERMS["storage_fee_per_day"])
+    regular_fee = terms.get("regular_diagnosis_fee", DEFAULT_WORKSHOP_TERMS["regular_diagnosis_fee"])
+    regular_days = terms.get("regular_diagnosis_days", DEFAULT_WORKSHOP_TERMS["regular_diagnosis_days"])
+    electronic_fee = terms.get(
+        "electronic_diagnosis_fee", DEFAULT_WORKSHOP_TERMS["electronic_diagnosis_fee"]
+    )
+    electronic_days = terms.get(
+        "electronic_diagnosis_days", DEFAULT_WORKSHOP_TERMS["electronic_diagnosis_days"]
+    )
+    return [
         (
-            "Validez de cotización: Toda cotización emitida tiene una validez de 5 días "
+            f"Validez de cotización: Toda cotización emitida tiene una validez de {quote_days} días "
             "calendario a partir de su notificación. Transcurrido dicho plazo, los precios "
             "y disponibilidad de repuestos quedan sujetos a nueva confirmación."
         ),
         (
             "Almacenaje: Una vez notificado el cliente de que el equipo está listo para retiro "
             "o que la cotización fue rechazada/vencida, se aplicará un cargo de almacenaje de "
-            "Q5.00/día a partir del quinto día calendario tras la notificación."
+            f"{storage_fee}/día a partir del quinto día calendario tras la notificación."
         ),
         (
-            "Diagnóstico regular: Costo de Q150.00 con un tiempo estimado de entrega de "
-            "1-3 días hábiles (revisiones de software, sistema operativo, pruebas de hardware "
+            f"Diagnóstico regular: Costo de {regular_fee} con un tiempo estimado de entrega de "
+            f"{regular_days} (revisiones de software, sistema operativo, pruebas de hardware "
             "y diagnóstico preventivo/correctivo estándar)."
         ),
         (
-            "Diagnóstico electrónico: Costo de Q390.00 con un tiempo estimado de entrega de "
-            "3-10 días hábiles (revisión a nivel componente, tarjeta madre, microsoldadura "
+            f"Diagnóstico electrónico: Costo de {electronic_fee} con un tiempo estimado de entrega de "
+            f"{electronic_days} (revisión a nivel componente, tarjeta madre, microsoldadura "
             "o fallas eléctricas complejas)."
         ),
         (
@@ -59,8 +72,7 @@ DEFAULT_WORKSHOP_TERMS = {
             "de datos si el cliente no solicitó explícitamente respaldo al ingresar el equipo. "
             "Es indispensable presentar esta boleta o identificación oficial para el retiro."
         ),
-    ],
-}
+    ]
 
 
 def _read_setting(setting_name: str, env_name: str, fallback: str = "") -> str:
@@ -74,20 +86,22 @@ def _read_setting(setting_name: str, env_name: str, fallback: str = "") -> str:
 
 def get_workshop_company_info(organization) -> dict:
     """
-    Resuelve los datos de cabecera de la empresa combinando configuración explícita
-    (`WORKSHOP_PDF_COMPANY_*`) y los campos de `Organization` como respaldo.
+    Resuelve los datos de cabecera de la empresa priorizando los valores guardados
+    en `organization` sobre settings/env y defaults estáticos (que actúan como fallback).
     """
     custom_dict = getattr(settings, "WORKSHOP_PDF_COMPANY", {}) or {}
 
     def _resolve(key: str, org_value: str = "") -> str:
+        org_cleaned = (org_value or "").strip()
+        if org_cleaned:
+            return org_cleaned
         env_key = f"WORKSHOP_PDF_COMPANY_{key.upper()}"
         setting_key = env_key
-        explicit = (
+        return (
             str(custom_dict.get(key, "")).strip()
             or _read_setting(setting_key, env_key, "")
             or DEFAULT_COMPANY_CONFIG.get(key, "")
         )
-        return explicit or (org_value or "").strip()
 
     return {
         "name": _resolve("name", getattr(organization, "name", "")),
@@ -97,7 +111,7 @@ def get_workshop_company_info(organization) -> dict:
         "phone": _resolve("phone", getattr(organization, "phone", "")),
         "email": _resolve("email", getattr(organization, "email", "")),
         "website": _resolve("website", ""),
-        "currency_symbol": _resolve("currency_symbol", "Q") or "Q",
+        "currency_symbol": _resolve("currency_symbol", "") or "Q",
     }
 
 
@@ -110,10 +124,10 @@ def get_workshop_legal_terms() -> dict:
     if isinstance(custom_terms, dict):
         merged = {**DEFAULT_WORKSHOP_TERMS, **custom_terms}
         if not merged.get("clauses"):
-            merged["clauses"] = list(DEFAULT_WORKSHOP_TERMS["clauses"])
+            merged["clauses"] = _build_default_clauses(merged)
         return merged
 
     return {
         **DEFAULT_WORKSHOP_TERMS,
-        "clauses": list(DEFAULT_WORKSHOP_TERMS["clauses"]),
+        "clauses": _build_default_clauses(DEFAULT_WORKSHOP_TERMS),
     }

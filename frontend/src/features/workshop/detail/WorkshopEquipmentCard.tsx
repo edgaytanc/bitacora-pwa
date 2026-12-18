@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Briefcase,
@@ -29,9 +29,10 @@ interface WorkshopEquipmentCardProps {
   order: WorkshopOrderDetail;
   canEdit: boolean;
   isOnline: boolean;
-  isAdmin: boolean;
+  canReassignTechnician: boolean;
   isSaving: boolean;
   assignableTechnicians: WorkshopTechnicianOption[];
+  onDirtyChange?: (dirty: boolean) => void;
   onSaveOrder: (payload: UpdateWorkshopOrderPayload) => Promise<boolean>;
 }
 
@@ -39,15 +40,17 @@ export function WorkshopEquipmentCard({
   order,
   canEdit,
   isOnline,
-  isAdmin,
+  canReassignTechnician,
   isSaving,
   assignableTechnicians,
+  onDirtyChange,
   onSaveOrder,
 }: WorkshopEquipmentCardProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Estado del formulario inline
   const [assignedTechnician, setAssignedTechnician] = useState(
@@ -99,6 +102,18 @@ export function WorkshopEquipmentCard({
   ]);
 
   useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!discardConfirmOpen) return;
+    const rafId = window.requestAnimationFrame(() => {
+      keepEditingBtnRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [discardConfirmOpen]);
+
+  useEffect(() => {
     setIsEditing(false);
     setDiscardConfirmOpen(false);
     setShowPassword(false);
@@ -143,6 +158,29 @@ export function WorkshopEquipmentCard({
     setFormError(null);
   };
 
+  const effectiveTechnicianOptions = useMemo<WorkshopTechnicianOption[]>(() => {
+    const list = [...assignableTechnicians];
+    if (
+      order.assigned_technician &&
+      !list.some((tech) => tech.id === order.assigned_technician)
+    ) {
+      const baseLabel = order.assigned_technician_name || 'Técnico asignado';
+      list.unshift({
+        id: order.assigned_technician,
+        name: canReassignTechnician ? `${baseLabel} (Inactivo)` : baseLabel,
+      });
+    }
+    return list;
+  }, [
+    assignableTechnicians,
+    canReassignTechnician,
+    order.assigned_technician,
+    order.assigned_technician_name,
+  ]);
+
+  const canChangeTechnician =
+    canReassignTechnician || (!order.assigned_technician && assignableTechnicians.length > 0);
+
   const phoneHref = sanitizePhoneHref(order.client_phone);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -177,7 +215,8 @@ export function WorkshopEquipmentCard({
       general_notes: generalNotes.trim(),
     };
 
-    if (isAdmin || assignableTechnicians.length > 0) {
+    const currentAssigned = order.assigned_technician || '';
+    if (canChangeTechnician && assignedTechnician !== currentAssigned) {
       payload.assigned_technician = assignedTechnician || null;
     }
 
@@ -233,6 +272,7 @@ export function WorkshopEquipmentCard({
           </div>
           <div className="flex items-center justify-end gap-2">
             <button
+              ref={keepEditingBtnRef}
               type="button"
               onClick={() => setDiscardConfirmOpen(false)}
               className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
@@ -297,7 +337,7 @@ export function WorkshopEquipmentCard({
       </div>
 
       {isEditing ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {formError && (
             <div
               role="alert"
@@ -362,7 +402,7 @@ export function WorkshopEquipmentCard({
               />
             </div>
 
-            {(isAdmin || assignableTechnicians.length > 0) && (
+            {(canChangeTechnician || Boolean(order.assigned_technician)) && (
               <div className="sm:col-span-2">
                 <label
                   htmlFor="edit-assigned-tech"
@@ -373,16 +413,22 @@ export function WorkshopEquipmentCard({
                 <select
                   id="edit-assigned-tech"
                   value={assignedTechnician}
+                  disabled={!canChangeTechnician}
                   onChange={(e) => setAssignedTechnician(e.target.value)}
-                  className="field-input"
+                  className="field-input disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   <option value="">Sin asignar</option>
-                  {assignableTechnicians.map((tech) => (
+                  {effectiveTechnicianOptions.map((tech) => (
                     <option key={tech.id} value={tech.id}>
                       {tech.name}
                     </option>
                   ))}
                 </select>
+                {!canChangeTechnician && (
+                  <p className="mt-1 text-[11px] text-muted">
+                    Solo administración o recepción puede reasignar una orden ya asignada.
+                  </p>
+                )}
               </div>
             )}
           </div>

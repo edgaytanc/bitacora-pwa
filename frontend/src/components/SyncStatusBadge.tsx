@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -15,8 +15,14 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { db } from '../db/indexedDb';
+import {
+  db,
+  type LocalServiceAssignment,
+  type LocalServiceLog,
+} from '../db/indexedDb';
+import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { ASSIGNMENT_STATUS_LABELS, SERVICE_TYPE_LABELS } from '../types';
 
 function formatShortTime(iso: string | null | undefined): string {
@@ -33,6 +39,7 @@ function formatShortTime(iso: string | null | undefined): string {
 
 export function SyncStatusBadge() {
   const navigate = useNavigate();
+  const { isReception } = useAuth();
   const {
     isOnline,
     isSyncing,
@@ -40,6 +47,7 @@ export function SyncStatusBadge() {
     errorCount,
     lastSyncedAt,
     lastSyncMessage,
+    lastPullError,
     syncNow,
     syncSingleLog,
     syncSingleAssignment,
@@ -50,81 +58,47 @@ export function SyncStatusBadge() {
 
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const drawerPanelRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closeDrawerButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const queuedLogs = useLiveQuery(
-    () =>
-      db.serviceLogs
-        .where('syncStatus')
-        .anyOf(['PENDING', 'SYNCING', 'ERROR'])
-        .reverse()
-        .sortBy('updatedAt'),
-    [],
-    []
+    async (): Promise<LocalServiceLog[]> =>
+      isReception
+        ? []
+        : db.serviceLogs
+            .where('syncStatus')
+            .anyOf(['PENDING', 'SYNCING', 'ERROR'])
+            .reverse()
+            .sortBy('updatedAt'),
+    [isReception],
+    [] as LocalServiceLog[]
   );
 
   const queuedAssignments = useLiveQuery(
-    () =>
-      db.serviceAssignments
-        .where('syncStatus')
-        .anyOf(['PENDING', 'SYNCING', 'ERROR'])
-        .reverse()
-        .sortBy('updatedAt'),
-    [],
-    []
+    async (): Promise<LocalServiceAssignment[]> =>
+      isReception
+        ? []
+        : db.serviceAssignments
+            .where('syncStatus')
+            .anyOf(['PENDING', 'SYNCING', 'ERROR'])
+            .reverse()
+            .sortBy('updatedAt'),
+    [isReception],
+    [] as LocalServiceAssignment[]
   );
 
-  useEffect(() => {
-    if (!syncDrawerOpen) return;
+  useDialogA11y({
+    open: syncDrawerOpen && !isReception,
+    containerRef: drawerPanelRef,
+    initialFocusRef: closeDrawerButtonRef,
+    onEscape: closeSyncDrawer,
+  });
 
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const focusTimer = window.requestAnimationFrame(() => {
-      drawerPanelRef.current?.focus();
-    });
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeSyncDrawer();
-        return;
-      }
-      if (e.key === 'Tab' && drawerPanelRef.current) {
-        const focusables = Array.from(
-          drawerPanelRef.current.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-          )
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement;
-        if (e.shiftKey) {
-          if (active === first || !drawerPanelRef.current.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !drawerPanelRef.current.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-      previousFocusRef.current?.focus();
-    };
-  }, [syncDrawerOpen, closeSyncDrawer]);
+  const hasPullError = Boolean(lastPullError);
+  const hasAnyError = errorCount > 0 || hasPullError;
 
   const statusClasses = !isOnline
     ? 'border-accent/40 bg-accent-soft text-accent'
-    : errorCount > 0
+    : hasAnyError
       ? 'border-bad/40 bg-bad-soft text-bad'
       : isSyncing
         ? 'border-cool/40 bg-cool-soft text-cool'
@@ -136,13 +110,17 @@ export function SyncStatusBadge() {
     ? 'Offline'
     : isSyncing
       ? 'Sincronizando'
-      : errorCount > 0
+      : hasAnyError
         ? 'Error'
         : 'Online';
 
-  const lastSyncTooltip = lastSyncedAt
-    ? `Última sincronización: ${formatShortTime(lastSyncedAt)}`
-    : 'Abrir panel de cola local';
+  const lastSyncTooltip = lastPullError
+    ? `Error de sincronización: ${lastPullError}`
+    : lastSyncedAt
+      ? `Última sincronización: ${formatShortTime(lastSyncedAt)}`
+      : isReception
+        ? 'Estado de red y catálogo de clientes'
+        : 'Abrir panel de cola local';
 
   const handleRetryLog = async (logId: string) => {
     setRetryingId(logId);
@@ -166,21 +144,73 @@ export function SyncStatusBadge() {
     }
   };
 
+  if (isReception) {
+    return (
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        <span
+          role={hasPullError ? 'alert' : 'status'}
+          title={lastSyncTooltip}
+          aria-label={`Estado de red: ${statusLabel}${lastPullError ? `. ${lastPullError}` : ''}`}
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border px-2.5 text-xs font-medium lg:h-9 lg:min-h-0 ${statusClasses}`}
+        >
+          {!isOnline ? (
+            <CloudOff className="h-3.5 w-3.5 shrink-0" />
+          ) : hasPullError ? (
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <Wifi className="h-3.5 w-3.5 shrink-0" />
+          )}
+          <span className="leading-none">{statusLabel}</span>
+        </span>
+
+        <button
+          type="button"
+          onClick={() => void syncNow()}
+          disabled={!isOnline || isSyncing}
+          title={
+            !isOnline
+              ? 'Sin conexión a internet'
+              : isSyncing
+                ? 'Actualizando catálogo de clientes…'
+                : lastPullError
+                  ? `Reintentar actualización (${lastPullError})`
+                  : 'Actualizar catálogo de clientes'
+          }
+          aria-label={
+            isSyncing
+              ? 'Actualizando catálogo de clientes'
+              : 'Actualizar catálogo de clientes'
+          }
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2.5 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 lg:min-h-0 lg:min-w-0"
+        >
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${
+              isSyncing ? 'animate-spin text-cool motion-reduce:animate-none' : 'text-muted'
+            }`}
+          />
+          <span className="hidden md:inline">
+            {isSyncing ? 'Actualizando…' : 'Actualizar'}
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={openSyncDrawer}
-          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border px-2.5 text-xs font-medium transition-colors duration-micro hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-9 sm:min-h-0 ${statusClasses}`}
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border px-2.5 text-xs font-medium transition-colors duration-micro hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus lg:h-9 lg:min-h-0 ${statusClasses}`}
           aria-expanded={syncDrawerOpen}
           aria-haspopup="dialog"
-          aria-label={`Estado de red: ${statusLabel}. ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}, ${errorCount} con error. Abrir panel de cola offline`}
+          aria-label={`Estado de red: ${statusLabel}. ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}, ${errorCount} con error${lastPullError ? '. Error al actualizar desde el servidor' : ''}. Abrir panel de cola offline`}
           title={lastSyncTooltip}
         >
           {!isOnline ? (
             <CloudOff className="h-3.5 w-3.5 shrink-0" />
-          ) : errorCount > 0 ? (
+          ) : hasAnyError ? (
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           ) : (
             <Wifi className="h-3.5 w-3.5 shrink-0" />
@@ -215,7 +245,7 @@ export function SyncStatusBadge() {
                 : lastSyncTooltip
           }
           aria-label={isSyncing ? 'Sincronizando' : 'Sincronizar ahora'}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2.5 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:min-h-0 sm:min-w-0"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2.5 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 lg:min-h-0 lg:min-w-0"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${
@@ -272,10 +302,11 @@ export function SyncStatusBadge() {
                   </div>
                 </div>
                 <button
+                  ref={closeDrawerButtonRef}
                   type="button"
                   onClick={closeSyncDrawer}
                   aria-label="Cerrar panel de cola"
-                  className="flex h-11 w-11 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
+                  className="flex h-11 w-11 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink lg:h-9 lg:w-9"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -295,10 +326,36 @@ export function SyncStatusBadge() {
                     <span className="measured">{errorCount}</span>
                   </span>
                 </div>
+                {lastPullError && (
+                  <div
+                    role="alert"
+                    className="flex flex-col gap-2 rounded-card border border-bad/50 bg-bad-soft px-3 py-2.5 text-xs text-bad"
+                  >
+                    <div className="flex items-start gap-2 font-medium">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>No se pudo actualizar desde el servidor: {lastPullError}</span>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!isOnline || isSyncing}
+                        onClick={() => void syncNow()}
+                        className="btn-secondary min-h-[44px] px-3 py-1 text-xs lg:min-h-[32px]"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${
+                            isSyncing ? 'animate-spin motion-reduce:animate-none' : ''
+                          }`}
+                        />
+                        <span>Reintentar</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {lastSyncMessage && (
                   <p
                     role="status"
-                    className={`text-xs ${errorCount > 0 ? 'text-bad' : 'text-ink-2'}`}
+                    className={`text-xs ${hasAnyError ? 'text-bad' : 'text-ink-2'}`}
                   >
                     {lastSyncMessage}
                   </p>
@@ -314,15 +371,27 @@ export function SyncStatusBadge() {
               {/* Listado de elementos en cola */}
               <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
                 {queuedLogs.length === 0 && queuedAssignments.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-card border border-rule bg-paper-3 px-4 py-10 text-center">
-                    <CheckCircle2 className="h-8 w-8 text-ok" />
-                    <p className="mt-2.5 text-sm font-medium text-ink">
-                      Todo sincronizado
-                    </p>
-                    <p className="mt-1 text-xs text-muted">
-                      No hay bitácoras ni asignaciones pendientes en este dispositivo.
-                    </p>
-                  </div>
+                  lastPullError ? (
+                    <div className="flex flex-col items-center justify-center rounded-card border border-bad/40 bg-bad-soft/40 px-4 py-10 text-center">
+                      <AlertTriangle className="h-8 w-8 text-bad" />
+                      <p className="mt-2.5 text-sm font-medium text-ink">
+                        Error al descargar datos del servidor
+                      </p>
+                      <p className="mt-1 text-xs text-muted">
+                        No hay envíos locales pendientes, pero falló la actualización remota.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center rounded-card border border-rule bg-paper-3 px-4 py-10 text-center">
+                      <CheckCircle2 className="h-8 w-8 text-ok" />
+                      <p className="mt-2.5 text-sm font-medium text-ink">
+                        Todo sincronizado
+                      </p>
+                      <p className="mt-1 text-xs text-muted">
+                        No hay bitácoras ni asignaciones pendientes en este dispositivo.
+                      </p>
+                    </div>
+                  )
                 ) : (
                   <>
                     {queuedLogs.length > 0 && (

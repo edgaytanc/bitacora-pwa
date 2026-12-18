@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CloudOff, Loader2, Lock, X } from 'lucide-react';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 interface CloseLogConfirmModalProps {
   open: boolean;
@@ -25,31 +26,16 @@ export function CloseLogConfirmModal({
   onCancel,
   onConfirm,
 }: CloseLogConfirmModalProps) {
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const rafId = window.requestAnimationFrame(() => {
-      closeButtonRef.current?.focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isClosing) {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, isClosing, onCancel]);
+  useDialogA11y({
+    open,
+    containerRef: modalCardRef,
+    initialFocusRef: cancelButtonRef,
+    escapeDisabled: isClosing,
+    onEscape: onCancel,
+  });
 
   if (!open) return null;
 
@@ -66,8 +52,10 @@ export function CloseLogConfirmModal({
       className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
     >
       <div
+        ref={modalCardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink"
+        className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -84,12 +72,11 @@ export function CloseLogConfirmModal({
             </div>
           </div>
           <button
-            ref={closeButtonRef}
             type="button"
             disabled={isClosing}
             onClick={onCancel}
             aria-label="Cancelar cierre de bitácora"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-9 sm:w-9"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus lg:h-9 lg:w-9"
           >
             <X className="h-4 w-4" />
           </button>
@@ -136,6 +123,7 @@ export function CloseLogConfirmModal({
 
         <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-rule pt-4">
           <button
+            ref={cancelButtonRef}
             type="button"
             disabled={isClosing}
             onClick={onCancel}

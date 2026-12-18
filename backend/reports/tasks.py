@@ -10,6 +10,11 @@ from django.core.mail import EmailMessage
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from core.security import (
+    escape_css_string,
+    safe_weasyprint_url_fetcher,
+    validate_safe_webhook_url,
+)
 from logs.models import ServiceLog
 
 logger = logging.getLogger(__name__)
@@ -84,6 +89,10 @@ def render_service_log_pdf(
         service_log.technician.get_full_name() or service_log.technician.username
     )
 
+    pdf_footer_left = escape_css_string(
+        f"{service_log.organization.name} · Acta de Servicio #{service_log.correlative:04d} · TRAZIX"
+    )
+
     context = {
         "log": service_log,
         "org": service_log.organization,
@@ -94,11 +103,14 @@ def render_service_log_pdf(
         "photo_items": photo_items,
         "equipment_rows": _build_equipment_rows(service_log.equipment_info),
         "generated_at": timezone.localtime(timezone.now()),
+        "pdf_footer_left": pdf_footer_left,
     }
 
     html_string = render_to_string("reports/service_log_pdf.html", context)
     return weasyprint.HTML(
-        string=html_string, base_url=base_url or str(settings.MEDIA_ROOT)
+        string=html_string,
+        base_url=str(settings.MEDIA_ROOT),
+        url_fetcher=safe_weasyprint_url_fetcher,
     ).write_pdf()
 
 
@@ -110,6 +122,9 @@ def render_executive_report_pdf(
     base_url: str | None = None,
 ) -> bytes:
     """Genera el Reporte Ejecutivo en PDF usando WeasyPrint."""
+    pdf_footer_left = escape_css_string(
+        f"{organization.name} · Reporte Ejecutivo · Servicio en Sitio (Bitácoras) · TRAZIX"
+    )
     context = {
         "org": organization,
         "org_logo_uri": _field_file_uri(organization.logo),
@@ -120,10 +135,13 @@ def render_executive_report_pdf(
         "by_technician": report_data["by_technician"],
         "by_client": report_data["by_client"],
         "logs": logs,
+        "pdf_footer_left": pdf_footer_left,
     }
     html_string = render_to_string("reports/executive_report_pdf.html", context)
     return weasyprint.HTML(
-        string=html_string, base_url=base_url or str(settings.MEDIA_ROOT)
+        string=html_string,
+        base_url=str(settings.MEDIA_ROOT),
+        url_fetcher=safe_weasyprint_url_fetcher,
     ).write_pdf()
 
 
@@ -238,10 +256,12 @@ def _post_webhook_payload(service_log: ServiceLog, pdf_rel_path: str) -> int:
         "processed_at": timezone.now().isoformat(),
     }
 
+    safe_webhook_url = validate_safe_webhook_url(service_log.organization.webhook_url)
     response = requests.post(
-        service_log.organization.webhook_url,
+        safe_webhook_url,
         json=payload,
         timeout=10,
+        allow_redirects=False,
     )
     response.raise_for_status()
     return response.status_code
@@ -298,6 +318,13 @@ def process_closed_service_log(
             status_code = _post_webhook_payload(service_log, pdf_rel_path)
             result["webhook_dispatched"] = True
             result["webhook_status_code"] = status_code
+        except ValueError as exc:
+            logger.warning(
+                "Webhook bloqueado por validación SSRF para bitácora %s (%s): %s",
+                service_log_id,
+                webhook_url,
+                exc,
+            )
         except requests.RequestException as exc:
             logger.exception(
                 "Error enviando webhook para bitácora %s a %s",
@@ -350,5 +377,12 @@ def dispatch_service_log_webhook(
     try:
         status_code = _post_webhook_payload(service_log, pdf_rel_path)
         return {"dispatched": True, "status_code": status_code}
+    except ValueError as exc:
+        logger.warning(
+            "Webhook bloqueado por validación SSRF para bitácora %s: %s",
+            service_log_id,
+            exc,
+        )
+        return {"dispatched": False, "reason": "unsafe_webhook_url"}
     except requests.RequestException as exc:
         raise self.retry(exc=exc)

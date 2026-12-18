@@ -14,10 +14,10 @@ export default defineConfig(({ mode }) => {
         includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Bitácora de Servicio en Sitio',
-          short_name: 'Bitácora PWA',
+          name: 'TRAZIX',
+          short_name: 'TRAZIX',
           description:
-            'Registro offline-first de visitas técnicas, evidencia fotográfica y firma de cliente en campo.',
+            'TRAZIX — Plataforma offline-first de visitas técnicas, taller, evidencia fotográfica y firma de cliente.',
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',

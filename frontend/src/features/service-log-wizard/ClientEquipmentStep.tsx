@@ -190,7 +190,7 @@ export function ClientEquipmentStep({
       <div ref={clientSectionRef} className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-medium text-ink">
+            <h2 className="flex max-w-none items-center gap-2 text-base font-medium text-ink">
               <Building2 className="h-4 w-4 text-accent" />
               Cliente / Sede <span className="text-bad">*</span>
             </h2>
@@ -286,6 +286,7 @@ export function ClientEquipmentStep({
                   if (showAllClients) setShowAllClients(false);
                 }}
                 placeholder="Buscar cliente por nombre, contacto o dirección…"
+                aria-label="Buscar cliente por nombre, contacto o dirección"
                 aria-invalid={Boolean(clientError)}
                 aria-describedby={clientError ? 'client-error' : undefined}
                 className={`field-input pl-10 ${
@@ -357,7 +358,7 @@ export function ClientEquipmentStep({
       {/* Datos del equipo (M-02, M-03) */}
       <div className="space-y-3.5 border-t border-rule pt-5">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-medium text-ink">
+          <h2 className="flex max-w-none items-center gap-2 text-base font-medium text-ink">
             <Cpu className="h-4 w-4 text-cool" />
             Datos del equipo
           </h2>

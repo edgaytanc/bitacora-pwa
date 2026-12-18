@@ -1,13 +1,17 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck2,
   ChevronRight,
   Clock,
+  Loader2,
   MapPin,
   PlayCircle,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ServiceTypeBadge } from '../../components/StatusBadges';
+import { useSync } from '../../context/SyncContext';
+import { markAssignmentInProgressOfflineFirst } from '../../utils/assignmentStatus';
 import type { NextAssignmentSummary } from './types';
 
 interface NextAssignmentCardProps {
@@ -19,6 +23,10 @@ export function NextAssignmentCard({
   nextAssignment,
   activeAssignmentsCount,
 }: NextAssignmentCardProps) {
+  const navigate = useNavigate();
+  const { isOnline, syncSingleAssignment } = useSync();
+  const [starting, setStarting] = useState(false);
+
   if (!nextAssignment || activeAssignmentsCount === 0) {
     return null;
   }
@@ -26,6 +34,22 @@ export function NextAssignmentCard({
   const { assignment, urgency, urgencyLabel, hasDraft } = nextAssignment;
   const locationText = (assignment.locationNotes || assignment.clientAddress || '').trim();
   const launchPath = `/new?assignment=${encodeURIComponent(assignment.id)}`;
+
+  const handleStartAssignment = async () => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const updated = await markAssignmentInProgressOfflineFirst(assignment, {
+        isOnline,
+        syncSingleAssignment,
+      });
+      navigate(launchPath, { state: { assignment: updated } });
+    } catch {
+      navigate(launchPath, { state: { assignment } });
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const urgencyBadgeClasses =
     urgency === 'OVERDUE'
@@ -81,13 +105,19 @@ export function NextAssignmentCard({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Link
-            to={launchPath}
+          <button
+            type="button"
+            disabled={starting}
+            onClick={() => void handleStartAssignment()}
             className="btn-primary min-h-[44px] flex-1 px-4 py-2 text-xs sm:min-h-[38px] sm:flex-none"
           >
-            <PlayCircle className="h-4 w-4 shrink-0" />
+            {starting ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <PlayCircle className="h-4 w-4 shrink-0" />
+            )}
             <span>{hasDraft ? 'Continuar bitácora' : 'Iniciar bitácora'}</span>
-          </Link>
+          </button>
           <Link
             to="/assignments"
             className="btn-secondary min-h-[44px] px-3.5 py-2 text-xs sm:min-h-[38px]"

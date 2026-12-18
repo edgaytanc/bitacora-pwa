@@ -14,6 +14,7 @@ import {
   fetchAllClients,
   fetchServiceLogs,
   isAbortError,
+  patchServiceLogStatus,
   updateAssignmentStatus,
   uploadServicePhoto,
   uploadServiceSignature,
@@ -332,6 +333,26 @@ export function useSyncQueue(
     });
 
     try {
+      // Consultar fotografías locales pendientes antes del upsert para no cerrar antes de subir media (HIGH-14)
+      const localPhotos = await db.servicePhotos
+        .where('serviceLogId')
+        .equals(log.id)
+        .sortBy('createdAt');
+      const hasPendingPhotos = localPhotos.some((p) => !p.uploaded);
+      const hasPendingSignature = Boolean(
+        log.signatureBlob && !log.signatureUploaded && log.signedByName.trim()
+      );
+      const shouldCloseAfterMedia =
+        log.status === 'CLOSED' && (hasPendingPhotos || hasPendingSignature);
+
+      const initialStatus = shouldCloseAfterMedia
+        ? hasPendingSignature || log.signatureUploaded
+          ? 'SIGNED'
+          : 'SYNCED'
+        : log.status === 'DRAFT'
+          ? 'SYNCED'
+          : log.status;
+
       // 1. Subir / actualizar bitácora de forma idempotente usando el UUID generado en cliente
       const syncedLog = await upsertServiceLog({
         id: log.id,
@@ -342,18 +363,13 @@ export function useSyncQueue(
         checklist: log.checklist,
         findings: log.findings,
         work_done: log.workDone,
-        status: log.status === 'DRAFT' ? 'SYNCED' : log.status,
+        status: initialStatus,
         started_at: log.startedAt,
         finished_at: log.finishedAt,
         signed_by_name: log.signedByName,
       });
 
       // 2. Subir fotografías locales pendientes de esta bitácora
-      const localPhotos = await db.servicePhotos
-        .where('serviceLogId')
-        .equals(log.id)
-        .sortBy('createdAt');
-
       const uploadedRemotePhotos = [...(syncedLog.photos || [])];
 
       for (const photo of localPhotos) {
@@ -378,7 +394,7 @@ export function useSyncQueue(
 
       // 3. Subir firma táctil PNG si existe y aún no se ha enviado
       let finalRemoteLog = syncedLog;
-      if (log.signatureBlob && !log.signatureUploaded && log.signedByName.trim()) {
+      if (hasPendingSignature && log.signatureBlob) {
         finalRemoteLog = await uploadServiceSignature(
           log.id,
           log.signatureBlob,
@@ -386,7 +402,12 @@ export function useSyncQueue(
         );
       }
 
-      // 4. Marcar bitácora como SYNCED en IndexedDB
+      // 4. Si la bitácora estaba lista para cerrarse tras subir fotos/firma, cerrar ahora en backend
+      if (shouldCloseAfterMedia && finalRemoteLog.status !== 'CLOSED') {
+        finalRemoteLog = await patchServiceLogStatus(log.id, 'CLOSED');
+      }
+
+      // 5. Marcar bitácora como SYNCED en IndexedDB
       await db.serviceLogs.update(log.id, {
         correlative: finalRemoteLog.correlative,
         technicianId: finalRemoteLog.technician,
@@ -590,6 +611,7 @@ export function useSyncQueue(
 
   const syncSingleLog = useCallback(
     async (logId: string): Promise<SyncSingleLogResult> => {
+      if (clientsOnly) return 'not_found';
       if (!enabled || !navigator.onLine) return 'offline';
       if (syncingRef.current) {
         queuedResyncRef.current = true;
@@ -616,11 +638,12 @@ export function useSyncQueue(
         }
       }
     },
-    [enabled, uploadSingleLogInternal]
+    [clientsOnly, enabled, uploadSingleLogInternal]
   );
 
   const syncSingleAssignment = useCallback(
     async (assignmentId: string): Promise<SyncSingleAssignmentResult> => {
+      if (clientsOnly) return 'not_found';
       if (!enabled || !navigator.onLine) return 'offline';
       if (syncingRef.current) {
         queuedResyncRef.current = true;
@@ -647,7 +670,7 @@ export function useSyncQueue(
         }
       }
     },
-    [enabled, syncSingleAssignmentInternal]
+    [clientsOnly, enabled, syncSingleAssignmentInternal]
   );
 
   // Detectar cambios de conectividad en el navegador

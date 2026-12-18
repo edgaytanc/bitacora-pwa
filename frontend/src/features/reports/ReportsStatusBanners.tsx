@@ -38,7 +38,10 @@ export function ReportsStatusBanners({
   return (
     <>
       {isOfflineMode && (
-        <div className="flex items-start gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs text-ink">
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs text-ink"
+        >
           <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           <div className="space-y-1">
             <p>

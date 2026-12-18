@@ -215,8 +215,11 @@ export function NewWorkshopOrderModal({
     return () => window.cancelAnimationFrame(rafId);
   }, [discardConfirmOpen]);
 
-  // Inicializar/limpiar al abrir o cerrar
+  // Inicializar/limpiar solo al transicionar open: false -> true (LOW-04)
+  const prevOpenRef = useRef(false);
   useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
     if (!open) {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
@@ -225,7 +228,9 @@ export function NewWorkshopOrderModal({
       setClientModalOpen(false);
       return;
     }
-    resetForm();
+    if (!wasOpen) {
+      resetForm();
+    }
   }, [open, resetForm]);
 
   useEffect(() => {
@@ -392,17 +397,9 @@ export function NewWorkshopOrderModal({
 
       if (controller.signal.aborted) return;
 
-      // Preservar el nombre de quien firma en recepción si difiere del contacto principal (C-03)
+      // Guardar nombre de quien firma en recepción en su campo dedicado `intake_signed_by_name` (HIGH-13)
       const trimmedNotes = generalNotes.trim();
       const trimmedSigner = signedByName.trim();
-      const defaultClientSigner =
-        selectedClient?.contactName.trim() || selectedClient?.name.trim() || '';
-      const resolvedNotes =
-        intakeSignatureDataUrl &&
-        trimmedSigner &&
-        trimmedSigner.toLowerCase() !== defaultClientSigner.toLowerCase()
-          ? [trimmedNotes, `Firma de recepción: ${trimmedSigner}`].filter(Boolean).join('\n')
-          : trimmedNotes;
 
       const createdOrder = await createWorkshopOrder(
         {
@@ -418,8 +415,9 @@ export function NewWorkshopOrderModal({
           backup_notes: requiresBackup ? backupNotes.trim() : '',
           reported_fault: reportedFault.trim(),
           physical_condition: physicalCondition.trim(),
-          general_notes: resolvedNotes,
+          general_notes: trimmedNotes,
           intake_signature: intakeSignatureDataUrl,
+          intake_signed_by_name: intakeSignatureDataUrl ? trimmedSigner : '',
         },
         controller.signal
       );

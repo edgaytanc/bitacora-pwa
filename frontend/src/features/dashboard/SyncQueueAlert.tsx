@@ -72,7 +72,9 @@ export function SyncQueueAlert({
                   <span className="measured">
                     {formatQueueBreakdown(pendingLogsCount, pendingAssignmentsCount)}
                   </span>{' '}
-                  resguardadas en este dispositivo esperando conexión.
+                  {pendingLogsCount + pendingAssignmentsCount === 1
+                    ? 'resguardada en este dispositivo esperando conexión.'
+                    : 'resguardadas en este dispositivo esperando conexión.'}
                 </>
               )}
             </span>

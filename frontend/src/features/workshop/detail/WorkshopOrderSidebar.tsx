@@ -24,12 +24,15 @@ import {
   formatWorkshopDate,
   getWorkshopStatusBadgeClasses,
 } from '../utils';
+import { copyTextWithFallback } from '../../../utils/clipboard';
 
 interface WorkshopOrderSidebarProps {
   order: WorkshopOrderDetail;
   canModify: boolean;
+  isAdmin: boolean;
   isOnline: boolean;
   changingStatus: boolean;
+  showDeliveryPanel: boolean;
   pdfLoadingMode: 'print' | 'download' | null;
   onRequestStatusChange: (nextStatus: WorkshopStatus, notes: string) => Promise<void>;
   onOpenDeliveryFlow: () => void;
@@ -40,8 +43,10 @@ interface WorkshopOrderSidebarProps {
 export function WorkshopOrderSidebar({
   order,
   canModify,
+  isAdmin,
   isOnline,
   changingStatus,
+  showDeliveryPanel,
   pdfLoadingMode,
   onRequestStatusChange,
   onOpenDeliveryFlow,
@@ -53,12 +58,22 @@ export function WorkshopOrderSidebar({
   const [confirmCancelStatus, setConfirmCancelStatus] = useState(false);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimerRef = useRef<number | null>(null);
+  const prevShowDeliveryRef = useRef<boolean>(showDeliveryPanel);
 
   useEffect(() => {
     setSelectedStatus(order.status);
     setStatusNotes('');
     setConfirmCancelStatus(false);
   }, [order.id, order.status]);
+
+  // Al cancelar el panel de firma de entrega, devolver el dropdown al estado real (HIGH-13)
+  useEffect(() => {
+    const wasOpen = prevShowDeliveryRef.current;
+    prevShowDeliveryRef.current = showDeliveryPanel;
+    if (wasOpen && !showDeliveryPanel && order.status !== 'DELIVERED') {
+      setSelectedStatus((prev) => (prev === 'DELIVERED' ? order.status : prev));
+    }
+  }, [showDeliveryPanel, order.status]);
 
   useEffect(() => {
     return () => {
@@ -69,12 +84,8 @@ export function WorkshopOrderSidebar({
   }, []);
 
   const handleCopyBarcode = async () => {
-    try {
-      await navigator.clipboard.writeText(order.barcode_value);
-      setCopyStatus('copied');
-    } catch {
-      setCopyStatus('error');
-    }
+    const ok = await copyTextWithFallback(order.barcode_value);
+    setCopyStatus(ok ? 'copied' : 'error');
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
@@ -84,8 +95,18 @@ export function WorkshopOrderSidebar({
     }, 2200);
   };
 
+  const isTerminalOrder = order.status === 'DELIVERED' || order.status === 'CANCELLED';
+  const canChangeStatus = canModify && (!isTerminalOrder || isAdmin);
+  const availableStatuses: WorkshopStatus[] = isTerminalOrder
+    ? WORKSHOP_ALL_STATUSES.filter(
+        (st) => st === order.status || (st !== 'DELIVERED' && st !== 'CANCELLED')
+      )
+    : WORKSHOP_ALL_STATUSES;
+  const requiresReopenNotes = isTerminalOrder && selectedStatus !== order.status;
+
   const handleStatusSubmit = async () => {
     if (selectedStatus === order.status) return;
+    if (requiresReopenNotes && !statusNotes.trim()) return;
     if (selectedStatus === 'DELIVERED') {
       onOpenDeliveryFlow();
       return;
@@ -148,7 +169,7 @@ export function WorkshopOrderSidebar({
             Estado de la orden
           </label>
 
-          {canModify ? (
+          {canChangeStatus ? (
             <div className="space-y-2.5">
               <select
                 id="sidebar-order-status"
@@ -160,7 +181,7 @@ export function WorkshopOrderSidebar({
                 }}
                 className="field-input"
               >
-                {WORKSHOP_ALL_STATUSES.map((st) => (
+                {availableStatuses.map((st) => (
                   <option key={st} value={st}>
                     {WORKSHOP_STATUS_LABELS[st]}
                   </option>
@@ -168,18 +189,27 @@ export function WorkshopOrderSidebar({
               </select>
 
               {hasStatusChanged && selectedStatus !== 'DELIVERED' && (
-                <input
-                  type="text"
-                  value={statusNotes}
-                  onChange={(e) => setStatusNotes(e.target.value)}
-                  placeholder={
-                    selectedStatus === 'CANCELLED'
-                      ? 'Motivo de cancelación (recomendado)…'
-                      : 'Nota opcional del cambio de estado…'
-                  }
-                  maxLength={240}
-                  className="field-input sm:text-xs"
-                />
+                <div className="space-y-1.5">
+                  <input
+                    type="text"
+                    value={statusNotes}
+                    onChange={(e) => setStatusNotes(e.target.value)}
+                    placeholder={
+                      requiresReopenNotes
+                        ? 'Motivo de reapertura (obligatorio)…'
+                        : selectedStatus === 'CANCELLED'
+                          ? 'Motivo de cancelación (recomendado)…'
+                          : 'Nota opcional del cambio de estado…'
+                    }
+                    maxLength={240}
+                    className="field-input sm:text-xs"
+                  />
+                  {requiresReopenNotes && order.status === 'DELIVERED' && (
+                    <p className="text-[11px] text-accent">
+                      Al reabrir una orden entregada, se limpiará la fecha y firma de entrega previa.
+                    </p>
+                  )}
+                </div>
               )}
 
               {/* Confirmación destructiva explícita para CANCELLED (C-05) */}
@@ -223,7 +253,11 @@ export function WorkshopOrderSidebar({
                 <button
                   type="button"
                   onClick={() => void handleStatusSubmit()}
-                  disabled={changingStatus || !isOnline}
+                  disabled={
+                    changingStatus ||
+                    !isOnline ||
+                    (requiresReopenNotes && !statusNotes.trim())
+                  }
                   className={
                     selectedStatus === 'CANCELLED'
                       ? 'btn-danger min-h-[44px] w-full justify-center text-xs sm:min-h-[36px]'
@@ -240,14 +274,18 @@ export function WorkshopOrderSidebar({
                       ? 'Continuar a firma de entrega'
                       : selectedStatus === 'CANCELLED'
                         ? 'Cancelar orden…'
-                        : `Cambiar a «${WORKSHOP_STATUS_LABELS[selectedStatus]}»`}
+                        : requiresReopenNotes
+                          ? `Reabrir como «${WORKSHOP_STATUS_LABELS[selectedStatus]}»`
+                          : `Cambiar a «${WORKSHOP_STATUS_LABELS[selectedStatus]}»`}
                   </span>
                 </button>
               ) : null}
             </div>
           ) : (
             <p className="rounded-pill border border-rule bg-paper-3 px-3 py-2 text-xs text-muted">
-              Solo lectura para tu usuario en esta orden.
+              {isTerminalOrder && canModify
+                ? `Orden ${order.status === 'DELIVERED' ? 'entregada' : 'cancelada'}. Solo un administrador puede reabrirla.`
+                : 'Solo lectura para tu usuario en esta orden.'}
             </p>
           )}
         </div>
