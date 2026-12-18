@@ -72,7 +72,7 @@ export function ClientsDirectory({
                 <tr
                   key={client.id}
                   className={`transition-colors duration-micro hover:bg-paper-3 ${
-                    !isAct ? 'opacity-70' : ''
+                    !isAct ? 'bg-paper-3/45' : ''
                   }`}
                 >
                   <td className="px-4 py-3 align-middle">
@@ -177,7 +177,7 @@ export function ClientsDirectory({
           const isAct = client.isActive !== false;
           const isBusy = togglingId === client.id;
           return (
-            <article key={client.id} className={`space-y-3 p-4 ${!isAct ? 'opacity-70' : ''}`}>
+            <article key={client.id} className={`space-y-3 p-4 ${!isAct ? 'bg-paper-3/45' : ''}`}>
               <div className="flex items-start justify-between gap-2">
                 <h2 className="max-w-none text-sm font-medium text-ink">{client.name}</h2>
                 <span
@@ -196,37 +196,37 @@ export function ClientsDirectory({
                 client.contactEmail ||
                 client.phone ||
                 client.address) && (
-                <ul className="m-0 list-none space-y-1.5 p-0 text-xs text-ink-2">
+                <ul className="m-0 list-none space-y-1 p-0 text-xs text-ink-2">
                   {client.contactName && (
-                    <li className="flex items-center gap-2">
+                    <li className="flex items-center gap-2 py-0.5">
                       <User className="h-3.5 w-3.5 shrink-0 text-muted" />
                       <span className="truncate">{client.contactName}</span>
                     </li>
                   )}
                   {client.contactEmail && (
-                    <li className="flex items-center gap-2">
-                      <Mail className="h-3.5 w-3.5 shrink-0 text-muted" />
+                    <li>
                       <a
                         href={`mailto:${client.contactEmail}`}
-                        className="truncate text-ink-2 transition-colors duration-micro hover:text-accent hover:underline"
+                        className="inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-pill px-2 -mx-2 text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-accent hover:underline"
                       >
-                        {client.contactEmail}
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-muted" />
+                        <span className="truncate">{client.contactEmail}</span>
                       </a>
                     </li>
                   )}
                   {client.phone && (
-                    <li className="flex items-center gap-2">
-                      <Phone className="h-3.5 w-3.5 shrink-0 text-muted" />
+                    <li>
                       <a
                         href={toTelHref(client.phone)}
-                        className="measured truncate text-ink-2 transition-colors duration-micro hover:text-accent hover:underline"
+                        className="measured inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-pill px-2 -mx-2 text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-accent hover:underline"
                       >
-                        {client.phone}
+                        <Phone className="h-3.5 w-3.5 shrink-0 text-muted" />
+                        <span className="truncate">{client.phone}</span>
                       </a>
                     </li>
                   )}
                   {client.address && (
-                    <li className="flex items-start gap-2">
+                    <li className="flex items-start gap-2 py-0.5">
                       <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
                       <span className="line-clamp-2">{client.address}</span>
                     </li>

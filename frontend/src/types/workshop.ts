@@ -182,7 +182,7 @@ export const WORKSHOP_STATUS_LABELS: Record<WorkshopStatus, string> = {
   IN_PROGRESS: 'En progreso',
   PENDING_APPROVAL: 'Pendiente confirmación',
   READY_FOR_DELIVERY: 'Lista para entrega',
-  DELIVERED: 'Listo / Entregado',
+  DELIVERED: 'Entregado',
   CANCELLED: 'Cancelado',
 };
 
@@ -204,7 +204,7 @@ export const WORKSHOP_KANBAN_COLUMNS: WorkshopKanbanColumnConfig[] = [
   {
     status: 'NEW',
     label: 'Nuevo',
-    fullLabel: 'Nuevas',
+    fullLabel: 'Nuevo',
     dotClass: 'bg-ink-2',
     badgeClass: 'border-rule-2 bg-paper-2 text-ink',
   },
@@ -217,22 +217,22 @@ export const WORKSHOP_KANBAN_COLUMNS: WorkshopKanbanColumnConfig[] = [
   },
   {
     status: 'PENDING_APPROVAL',
-    label: 'Pendiente',
+    label: 'Pendiente confirmación',
     fullLabel: 'Pendiente confirmación',
     dotClass: 'bg-accent',
     badgeClass: 'border-accent/45 bg-accent-soft text-accent',
   },
   {
     status: 'READY_FOR_DELIVERY',
-    label: 'Entrega',
-    fullLabel: 'Listas para entrega',
+    label: 'Lista para entrega',
+    fullLabel: 'Lista para entrega',
     dotClass: 'bg-ok',
     badgeClass: 'border-ok/35 bg-ok-soft text-ok',
   },
   {
     status: 'DELIVERED',
-    label: 'Listo',
-    fullLabel: 'Entregadas',
+    label: 'Entregado',
+    fullLabel: 'Entregado',
     dotClass: 'bg-muted',
     badgeClass: 'border-rule bg-paper-3 text-muted',
   },

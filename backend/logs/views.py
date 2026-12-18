@@ -536,7 +536,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
             if request.query_params.get("download") in ("1", "true", "yes")
             else "inline"
         )
-        filename = f"bitacora_{service_log.correlative:04d}.pdf"
+        filename = f"trazix_acta_{service_log.correlative:04d}.pdf"
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
         return response

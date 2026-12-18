@@ -183,12 +183,15 @@ export function WorkshopBoardPage() {
         technicianOptions={wb.technicianOptions}
         urgentOnly={wb.urgentOnly}
         onUrgentOnlyChange={wb.setUrgentOnly}
+        urgentActiveCount={wb.kpiCounts.urgentCount}
         statusFilter={wb.statusFilter}
-        onClearStatusFilter={() => wb.setStatusFilter(null)}
+        onStatusFilterChange={wb.handleStatusFilterChange}
+        onClearStatusFilter={() => wb.handleStatusFilterChange(null)}
         viewMode={wb.viewMode}
         onViewModeChange={wb.setViewMode}
         filteredCount={wb.filteredOrders.length}
         totalCount={wb.orders.length}
+        hiddenCancelledInKanbanCount={wb.hiddenCancelledInKanbanCount}
         hasActiveFilters={wb.hasActiveFilters}
         onClearFilters={wb.clearFilters}
       />

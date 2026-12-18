@@ -266,7 +266,7 @@ export function ResetPasswordModal({
       aria-modal="true"
       aria-labelledby="reset-modal-title"
       onClick={requestClose}
-      className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-modal flex items-end justify-center bg-scrim/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
       <div
         ref={modalCardRef}

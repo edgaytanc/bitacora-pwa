@@ -116,7 +116,7 @@ export function ToggleUserStatusModal({
       onClick={() => {
         if (!isSubmitting) onClose();
       }}
-      className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-modal flex items-end justify-center bg-scrim/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
       <div
         ref={modalCardRef}
@@ -194,18 +194,26 @@ export function ToggleUserStatusModal({
             <p className="leading-relaxed text-ink-2">
               Al desactivar la cuenta de{' '}
               <strong className="measured font-medium text-ink">@{target.username}</strong>, no
-              podrá iniciar sesión ni recibir nuevas asignaciones en la organización
-              {isUserAdmin ? ' y perderá acceso al panel administrativo' : ''}. El historial de
-              bitácoras ya registradas se conserva intacto y podrás reactivar la cuenta en cualquier
-              momento.
+              podrá iniciar sesión
+              {isUserReception
+                ? ' ni gestionar órdenes de taller o clientes en la organización'
+                : isUserAdmin
+                  ? ', recibir nuevas asignaciones ni acceder al panel administrativo'
+                  : ' ni recibir nuevas asignaciones en la organización'}
+              . El historial de bitácoras y órdenes ya registradas se conserva intacto y podrás
+              reactivar la cuenta en cualquier momento.
             </p>
           ) : (
             <p className="leading-relaxed text-ink-2">
               Al reactivar la cuenta de{' '}
               <strong className="measured font-medium text-ink">@{target.username}</strong>, podrá
               iniciar sesión nuevamente con su rol de{' '}
-              <strong className="font-medium text-ink">{USER_ROLE_LABELS[target.role]}</strong> y
-              recibir asignaciones.
+              <strong className="font-medium text-ink">{USER_ROLE_LABELS[target.role]}</strong>
+              {isUserReception
+                ? ' para operar en mostrador, taller y catálogo de clientes.'
+                : isUserAdmin
+                  ? ' con acceso completo a operación y administración.'
+                  : ' y recibir asignaciones en campo y taller.'}
             </p>
           )}
 

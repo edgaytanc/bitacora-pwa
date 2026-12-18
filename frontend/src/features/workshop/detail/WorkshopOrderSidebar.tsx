@@ -232,7 +232,7 @@ export function WorkshopOrderSidebar({
                         setConfirmCancelStatus(false);
                         setSelectedStatus(order.status);
                       }}
-                      className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+                      className="btn-secondary min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
                     >
                       Mantener
                     </button>
@@ -240,7 +240,7 @@ export function WorkshopOrderSidebar({
                       type="button"
                       disabled={changingStatus || !isOnline}
                       onClick={() => void handleStatusSubmit()}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-pill border border-bad bg-bad px-3 py-1 text-xs font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50 sm:min-h-[32px]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border border-bad bg-bad px-3 py-1 text-xs font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50 sm:min-h-[32px]"
                     >
                       {changingStatus && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
@@ -350,7 +350,7 @@ export function WorkshopOrderSidebar({
               <button
                 type="button"
                 onClick={() => void handleCopyBarcode()}
-                className={`inline-flex min-h-[36px] items-center gap-1 rounded-pill border px-2.5 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[11px] ${
+                className={`inline-flex min-h-[44px] items-center gap-1 rounded-pill border px-3 py-1 text-xs font-medium transition-colors duration-micro sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[11px] ${
                   copyStatus === 'copied'
                     ? 'border-ok/40 bg-ok-soft text-ok'
                     : copyStatus === 'error'
@@ -404,14 +404,14 @@ export function WorkshopOrderSidebar({
               <div className="flex flex-wrap items-center gap-1.5">
                 {entry.from_status && (
                   <>
-                    <span className="rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                    <span className="rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[11px] font-medium text-muted">
                       {WORKSHOP_STATUS_LABELS[entry.from_status] ?? entry.from_status}
                     </span>
                     <ArrowRight className="h-3 w-3 text-muted" />
                   </>
                 )}
                 <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${getWorkshopStatusBadgeClasses(entry.to_status)}`}
+                  className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${getWorkshopStatusBadgeClasses(entry.to_status)}`}
                 >
                   {WORKSHOP_STATUS_LABELS[entry.to_status] ?? entry.to_status}
                 </span>
@@ -421,9 +421,9 @@ export function WorkshopOrderSidebar({
                 <p className="whitespace-pre-wrap text-ink-2">{entry.notes}</p>
               )}
 
-              <p className="measured flex items-center gap-1.5 text-[11px] text-muted">
+              <p className="flex items-center gap-1.5 text-[11px] text-muted">
                 <Clock className="h-3 w-3 shrink-0" />
-                <span>{formatWorkshopDate(entry.changed_at)}</span>
+                <span className="measured">{formatWorkshopDate(entry.changed_at)}</span>
                 {entry.changed_by_name && (
                   <>
                     <span>·</span>
@@ -441,13 +441,13 @@ export function WorkshopOrderSidebar({
               className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-paper-2 bg-muted"
             />
             <div className="flex items-center gap-1.5">
-              <span className="rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[10px] font-medium text-ink-2">
+              <span className="rounded border border-rule bg-paper-3 px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
                 Orden creada
               </span>
             </div>
-            <p className="measured flex items-center gap-1.5 text-[11px] text-muted">
+            <p className="flex items-center gap-1.5 text-[11px] text-muted">
               <Clock className="h-3 w-3 shrink-0" />
-              <span>{formatWorkshopDate(order.created_at)}</span>
+              <span className="measured">{formatWorkshopDate(order.created_at)}</span>
               {order.created_by_name && (
                 <>
                   <span>·</span>

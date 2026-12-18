@@ -82,7 +82,7 @@ export function NotifyReportModal({
       onClick={() => {
         if (!isSending) onCancel();
       }}
-      className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-[1px]"
     >
       <div
         ref={modalCardRef}

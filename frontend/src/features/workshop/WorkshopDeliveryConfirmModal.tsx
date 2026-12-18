@@ -53,7 +53,7 @@ export function WorkshopDeliveryConfirmModal({
       onClick={() => {
         if (!isSubmitting) onCancel();
       }}
-      className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-modal flex items-end justify-center bg-scrim/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
       <div
         ref={modalCardRef}
@@ -133,7 +133,7 @@ export function WorkshopDeliveryConfirmModal({
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
             <span className="leading-relaxed">
-              Al pasar a <strong>Listo / Entregado</strong> se bloquea la edición de ficha,
+              Al pasar a <strong>Entregado</strong> se bloquea la edición de ficha,
               fotos y repuestos. Para incluir la firma del cliente en la boleta PDF, completa
               la entrega desde el detalle.
             </span>

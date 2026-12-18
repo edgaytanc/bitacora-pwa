@@ -36,10 +36,12 @@ export interface WorkshopTechnicianOption {
 
 export interface WorkshopKpiCounts {
   newCount: number;
+  newUrgentCount: number;
   inProgressCount: number;
   pendingApprovalCount: number;
   readyForDeliveryCount: number;
   deliveredCount: number;
+  cancelledCount: number;
   urgentCount: number;
   totalCount: number;
 }
@@ -374,10 +376,12 @@ export function useWorkshopBoard() {
   // Contadores KPI sobre todas las órdenes cargadas (visión global del taller)
   const kpiCounts = useMemo<WorkshopKpiCounts>(() => {
     let newCount = 0;
+    let newUrgentCount = 0;
     let inProgressCount = 0;
     let pendingApprovalCount = 0;
     let readyForDeliveryCount = 0;
     let deliveredCount = 0;
+    let cancelledCount = 0;
     let urgentCount = 0;
 
     for (const order of orders) {
@@ -387,6 +391,7 @@ export function useWorkshopBoard() {
       switch (order.status) {
         case 'NEW':
           newCount += 1;
+          if (order.is_urgent) newUrgentCount += 1;
           break;
         case 'IN_PROGRESS':
           inProgressCount += 1;
@@ -400,6 +405,9 @@ export function useWorkshopBoard() {
         case 'DELIVERED':
           deliveredCount += 1;
           break;
+        case 'CANCELLED':
+          cancelledCount += 1;
+          break;
         default:
           break;
       }
@@ -407,20 +415,30 @@ export function useWorkshopBoard() {
 
     return {
       newCount,
+      newUrgentCount,
       inProgressCount,
       pendingApprovalCount,
       readyForDeliveryCount,
       deliveredCount,
+      cancelledCount,
       urgentCount,
       totalCount: orders.length,
     };
   }, [orders]);
 
-  // Órdenes finales incluyendo filtro KPI de estado (si está activo)
+  // Órdenes finales incluyendo filtro KPI/select de estado (si está activo)
   const filteredOrders = useMemo(() => {
     if (!statusFilter) return baseFilteredOrders;
     return baseFilteredOrders.filter((order) => order.status === statusFilter);
   }, [baseFilteredOrders, statusFilter]);
+
+  const hiddenCancelledInKanbanCount = useMemo(() => {
+    if (viewMode !== 'kanban') return 0;
+    return filteredOrders.reduce(
+      (acc, order) => (order.status === 'CANCELLED' ? acc + 1 : acc),
+      0
+    );
+  }, [filteredOrders, viewMode]);
 
   const hasActiveFilters = Boolean(
     search.trim() || technicianFilter || urgentOnly || statusFilter
@@ -431,6 +449,13 @@ export function useWorkshopBoard() {
     setTechnicianFilter('');
     setUrgentOnly(false);
     setStatusFilter(null);
+  }, []);
+
+  const handleStatusFilterChange = useCallback((next: WorkshopStatus | null) => {
+    setStatusFilter(next);
+    if (next === 'CANCELLED') {
+      setViewMode('list');
+    }
   }, []);
 
   const handleToggleKpiStatus = useCallback((status: WorkshopStatus) => {
@@ -622,6 +647,8 @@ export function useWorkshopBoard() {
     setUrgentOnly,
     statusFilter,
     setStatusFilter,
+    handleStatusFilterChange,
+    hiddenCancelledInKanbanCount,
     viewMode,
     setViewMode,
     hasActiveFilters,

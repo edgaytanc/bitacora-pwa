@@ -64,6 +64,14 @@ class ReportsModuleTests(APITestCase):
             organization=self.org,
             role=User.Role.TECHNICIAN,
         )
+        self.reception = User.objects.create_user(
+            username="reception_reports",
+            password="password123",
+            first_name="Sofía",
+            last_name="Mostrador",
+            organization=self.org,
+            role=User.Role.RECEPTION,
+        )
         self.other_tech = User.objects.create_user(
             username="other_tech",
             password="password123",
@@ -143,7 +151,7 @@ class ReportsModuleTests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp["Content-Type"], "application/pdf")
         self.assertTrue(resp.content.startswith(b"%PDF-"))
-        self.assertIn("bitacora_0001.pdf", resp["Content-Disposition"])
+        self.assertIn("trazix_acta_0001.pdf", resp["Content-Disposition"])
 
     @patch("reports.tasks.requests.post")
     def test_process_closed_service_log_generates_pdf_sends_email_and_calls_webhook(
@@ -173,7 +181,7 @@ class ReportsModuleTests(APITestCase):
         self.assertIn("#0001", sent_email.subject)
         self.assertEqual(len(sent_email.attachments), 1)
         att_name, att_content, att_mime = sent_email.attachments[0]
-        self.assertEqual(att_name, "bitacora_0001.pdf")
+        self.assertEqual(att_name, "trazix_acta_0001.pdf")
         self.assertEqual(att_mime, "application/pdf")
         self.assertTrue(att_content.startswith(b"%PDF-"))
 
@@ -268,6 +276,7 @@ class ReportsModuleTests(APITestCase):
         r_csv = self.client.get("/api/v1/reports/executive/?export=csv")
         self.assertEqual(r_csv.status_code, status.HTTP_200_OK)
         self.assertIn("text/csv", r_csv["Content-Type"])
+        self.assertIn("trazix_reporte_ejecutivo_", r_csv["Content-Disposition"])
         csv_text = r_csv.content.decode("utf-8-sig")
         self.assertIn("Planta Norte S.A.", csv_text)
         self.assertIn("Bodega Sur S.A.", csv_text)
@@ -277,6 +286,7 @@ class ReportsModuleTests(APITestCase):
         r_pdf = self.client.get("/api/v1/reports/executive/?export=pdf")
         self.assertEqual(r_pdf.status_code, status.HTTP_200_OK)
         self.assertEqual(r_pdf["Content-Type"], "application/pdf")
+        self.assertIn("trazix_reporte_ejecutivo_", r_pdf["Content-Disposition"])
         self.assertTrue(r_pdf.content.startswith(b"%PDF-"))
 
     def test_phase1_csv_injection_sanitization_and_ssrf_webhook_guard(self):
@@ -377,7 +387,60 @@ class ReportsModuleTests(APITestCase):
             )
         self.assertEqual(r_pdf.status_code, status.HTTP_200_OK)
         self.assertIn("Servicio en Sitio (Bitácoras)", captured_html[0])
+        self.assertIn("NIT / RFC:", captured_html[0])
         self.assertNotIn("(PREVENTIVE)", captured_html[0])
         self.assertNotIn("cliente(s)", captured_html[0])
         self.assertNotIn("sinc.", captured_html[0])
         self.assertTrue(boundary_log.id)
+
+    def test_executive_report_reception_forbidden_and_query_validation_phase3(self):
+        """LOW-07 y LOW-08: RECEPTION -> 403, validación 400 de fechas/export y branding TRAZIX."""
+        # RECEPTION -> 403 Forbidden en JSON, CSV y PDF
+        self.authenticate("reception_reports")
+        for qs in ("", "?export=csv", "?export=pdf"):
+            resp = self.client.get(f"/api/v1/reports/executive/{qs}")
+            self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # ADMIN con parámetros malformados o rango invertido -> 400 Bad Request
+        self.authenticate("admin_reports")
+        r_bad_from = self.client.get("/api/v1/reports/executive/?date_from=2026-99-99")
+        self.assertEqual(r_bad_from.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("date_from", r_bad_from.data)
+
+        r_bad_to = self.client.get("/api/v1/reports/executive/?date_to=no-es-fecha")
+        self.assertEqual(r_bad_to.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("date_to", r_bad_to.data)
+
+        r_inverted = self.client.get(
+            "/api/v1/reports/executive/?date_from=2026-06-20&date_to=2026-06-10"
+        )
+        self.assertEqual(r_inverted.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("date_range", r_inverted.data)
+
+        r_bad_export = self.client.get("/api/v1/reports/executive/?export=xml")
+        self.assertEqual(r_bad_export.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("export", r_bad_export.data)
+
+        # LOW-08: etiqueta fiscal unificada en service_log_pdf.html y default noreply@trazix.local
+        from django.template.loader import render_to_string
+        rendered_acta = render_to_string(
+            "reports/service_log_pdf.html",
+            {
+                "log": self.log,
+                "org": self.org,
+                "client": self.client_obj,
+                "technician_name": "Carlos Ramírez",
+                "org_logo_uri": None,
+                "signature_uri": None,
+                "photos": [],
+                "checklist": [],
+                "equipment_items": [],
+                "pdf_footer_left": "Demo",
+            },
+        )
+        self.assertIn("NIT / RFC:", rendered_acta)
+        self.assertNotIn("RFC / NIF:", rendered_acta)
+        settings_source = (Path(settings.BASE_DIR) / "core" / "settings.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('noreply@trazix.local', settings_source)

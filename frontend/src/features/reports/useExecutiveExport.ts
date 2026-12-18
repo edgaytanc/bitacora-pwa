@@ -97,7 +97,7 @@ export function useExecutiveExport({
         const link = document.createElement('a');
         const stamp = toLocalDateKey(new Date()).replace(/-/g, '');
         link.href = url;
-        link.download = `reporte_ejecutivo_${stamp}.${format}`;
+        link.download = `trazix_reporte_ejecutivo_${stamp}.${format}`;
         document.body.appendChild(link);
         link.click();
         link.remove();

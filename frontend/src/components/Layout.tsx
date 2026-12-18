@@ -266,7 +266,13 @@ export function Layout() {
                 {organizationName}
               </p>
               <p className="truncate text-xs text-muted">
-                {isReception ? 'TRAZIX · Recepción de Taller' : 'TRAZIX · Servicio en Sitio'}
+                {organizationName.toUpperCase() === 'TRAZIX'
+                  ? isReception
+                    ? 'Recepción de Taller'
+                    : 'Servicio en Sitio'
+                  : isReception
+                    ? 'TRAZIX · Recepción de Taller'
+                    : 'TRAZIX · Servicio en Sitio'}
               </p>
             </div>
           </Link>
@@ -664,7 +670,7 @@ export function Layout() {
               </button>
             </div>
           ) : (
-            <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 pt-1.5">
+            <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-1 px-1.5 pt-1.5">
               <NavLink
                 to="/"
                 end
@@ -692,9 +698,10 @@ export function Layout() {
 
               <Link
                 to="/new"
-                className="mx-auto flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-pill border border-accent bg-accent px-3 text-xs font-medium text-accent-ink transition-opacity duration-micro hover:opacity-90"
+                aria-label="Nueva bitácora"
+                className="mx-auto flex min-h-[44px] w-full max-w-[64px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-pill border border-accent bg-accent px-1 py-1 text-[11px] font-medium leading-none text-accent-ink transition-opacity duration-micro hover:opacity-90"
               >
-                <PlusCircle className="h-4 w-4" />
+                <PlusCircle className="h-4 w-4 shrink-0" />
                 <span>Nueva</span>
               </Link>
 
@@ -748,7 +755,7 @@ export function Layout() {
             onClick={() => {
               if (!loggingOutRef.current) setLogoutModalOpen(false);
             }}
-            className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-[1px]"
           >
             <div
               ref={logoutModalCardRef}

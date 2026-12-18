@@ -240,7 +240,7 @@ export function WorkshopEquipmentCard({
             type="button"
             onClick={openEdit}
             disabled={!isOnline || isSaving}
-            className="btn-secondary min-h-[40px] px-3 py-1.5 text-xs sm:min-h-[34px]"
+            className="btn-secondary min-h-[44px] px-3 py-1.5 text-xs sm:min-h-[34px]"
           >
             <Pencil className="h-3.5 w-3.5" />
             <span>Editar ficha</span>
@@ -275,7 +275,7 @@ export function WorkshopEquipmentCard({
               ref={keepEditingBtnRef}
               type="button"
               onClick={() => setDiscardConfirmOpen(false)}
-              className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+              className="btn-secondary min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
             >
               Seguir editando
             </button>
@@ -286,7 +286,7 @@ export function WorkshopEquipmentCard({
                 setIsEditing(false);
                 setFormError(null);
               }}
-              className="btn-danger min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+              className="btn-danger min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
             >
               Descartar
             </button>
@@ -634,7 +634,7 @@ export function WorkshopEquipmentCard({
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-pill border border-rule bg-paper-3 px-2.5 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:border-rule-2 hover:text-ink sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[11px]"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-pill border border-rule bg-paper-3 px-3 py-1 text-xs font-medium text-ink-2 transition-colors duration-micro hover:border-rule-2 hover:text-ink sm:min-h-[28px] sm:px-2 sm:py-0.5 sm:text-[11px]"
                     >
                       {showPassword ? (
                         <>

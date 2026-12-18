@@ -99,7 +99,7 @@ export function useLogDetailActions({
       const correlativeLabel = log.correlative
         ? String(log.correlative).padStart(4, '0')
         : log.id.slice(0, 8);
-      link.download = `bitacora_${correlativeLabel}.pdf`;
+      link.download = `trazix_acta_${correlativeLabel}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();

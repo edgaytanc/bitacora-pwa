@@ -151,16 +151,18 @@ export function SyncStatusBadge() {
           role={hasPullError ? 'alert' : 'status'}
           title={lastSyncTooltip}
           aria-label={`Estado de red: ${statusLabel}${lastPullError ? `. ${lastPullError}` : ''}`}
-          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border px-2.5 text-xs font-medium lg:h-9 lg:min-h-0 ${statusClasses}`}
+          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pill border px-2 text-xs font-medium sm:min-w-0 sm:px-2.5 lg:h-9 lg:min-h-0 ${statusClasses}`}
         >
           {!isOnline ? (
             <CloudOff className="h-3.5 w-3.5 shrink-0" />
+          ) : isSyncing ? (
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
           ) : hasPullError ? (
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           ) : (
             <Wifi className="h-3.5 w-3.5 shrink-0" />
           )}
-          <span className="leading-none">{statusLabel}</span>
+          <span className="hidden leading-none sm:inline">{statusLabel}</span>
         </span>
 
         <button
@@ -181,7 +183,7 @@ export function SyncStatusBadge() {
               ? 'Actualizando catálogo de clientes'
               : 'Actualizar catálogo de clientes'
           }
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2.5 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 lg:min-h-0 lg:min-w-0"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 lg:h-9 lg:min-h-0 lg:min-w-0"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${
@@ -202,7 +204,7 @@ export function SyncStatusBadge() {
         <button
           type="button"
           onClick={openSyncDrawer}
-          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-pill border px-2.5 text-xs font-medium transition-colors duration-micro hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus lg:h-9 lg:min-h-0 ${statusClasses}`}
+          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-pill border px-2 text-xs font-medium transition-colors duration-micro hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:min-w-0 sm:px-2.5 lg:h-9 lg:min-h-0 ${statusClasses}`}
           aria-expanded={syncDrawerOpen}
           aria-haspopup="dialog"
           aria-label={`Estado de red: ${statusLabel}. ${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}, ${errorCount} con error${lastPullError ? '. Error al actualizar desde el servidor' : ''}. Abrir panel de cola offline`}
@@ -210,17 +212,19 @@ export function SyncStatusBadge() {
         >
           {!isOnline ? (
             <CloudOff className="h-3.5 w-3.5 shrink-0" />
+          ) : isSyncing ? (
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
           ) : hasAnyError ? (
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           ) : (
             <Wifi className="h-3.5 w-3.5 shrink-0" />
           )}
 
-          <span className="leading-none">{statusLabel}</span>
+          <span className="hidden leading-none sm:inline">{statusLabel}</span>
 
           {pendingCount > 0 && (
             <span
-              className={`measured ml-0.5 inline-flex min-w-[1.25rem] items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none ${
+              className={`measured inline-flex min-w-[1.25rem] items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-none sm:ml-0.5 ${
                 errorCount > 0
                   ? 'bg-bad text-bad-ink'
                   : !isOnline
@@ -245,7 +249,7 @@ export function SyncStatusBadge() {
                 : lastSyncTooltip
           }
           aria-label={isSyncing ? 'Sincronizando' : 'Sincronizar ahora'}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2.5 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 lg:min-h-0 lg:min-w-0"
+          className="hidden min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-2.5 text-xs font-medium text-ink transition-colors duration-micro hover:bg-paper-3 disabled:cursor-not-allowed disabled:opacity-50 sm:inline-flex lg:h-9 lg:min-h-0 lg:min-w-0"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${
@@ -267,7 +271,7 @@ export function SyncStatusBadge() {
             aria-modal="true"
             aria-labelledby="sync-queue-drawer-title"
             onClick={closeSyncDrawer}
-            className="fixed inset-0 z-modal flex justify-end bg-ink/40 backdrop-blur-[1px]"
+            className="fixed inset-0 z-modal flex justify-end bg-scrim/50 backdrop-blur-[1px]"
           >
             <div
               ref={drawerPanelRef}

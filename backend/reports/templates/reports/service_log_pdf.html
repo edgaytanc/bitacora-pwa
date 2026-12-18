@@ -358,7 +358,7 @@
     }
 
     .signature-placeholder {
-      color: #94a3b8;
+      color: #64748b;
       font-style: italic;
       font-size: 9px;
     }
@@ -399,7 +399,7 @@
       <div>
         <h1 class="org-name">{{ org.name }}</h1>
         <div class="org-meta">
-          {% if org.tax_id %}<div><strong>RFC / NIF:</strong> {{ org.tax_id }}</div>{% endif %}
+          {% if org.tax_id %}<div><strong>NIT / RFC:</strong> {{ org.tax_id }}</div>{% endif %}
           {% if org.address %}<div>{{ org.address }}</div>{% endif %}
           <div>
             {% if org.phone %}Tel: {{ org.phone }}{% endif %}

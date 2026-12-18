@@ -188,7 +188,7 @@ export function WorkshopSignaturesSection({
           <div className="flex items-center justify-between border-b border-rule bg-paper-3 px-3.5 py-2 text-xs font-medium text-ink-2">
             <span>Firma de entrega</span>
             {isDelivered && (
-              <span className="inline-flex items-center gap-1 rounded border border-ok/35 bg-ok-soft px-1.5 py-0.5 text-[10px] font-medium text-ok">
+              <span className="inline-flex items-center gap-1 rounded border border-ok/35 bg-ok-soft px-1.5 py-0.5 text-[11px] font-medium text-ok">
                 <CheckCircle2 className="h-3 w-3" />
                 Entregado
               </span>
@@ -267,7 +267,7 @@ export function WorkshopSignaturesSection({
               <div className="flex items-start gap-2 rounded-pill border border-accent/40 bg-accent-soft px-3 py-2 text-xs text-ink">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 <span>
-                  Al confirmar, la orden pasará a <strong>Listo / Entregado</strong>, se bloqueará la edición de ficha, fotos y repuestos, y la firma aparecerá en la boleta PDF.
+                  Al confirmar, la orden pasará a <strong>Entregado</strong>, se bloqueará la edición de ficha, fotos y repuestos, y la firma aparecerá en la boleta PDF.
                 </span>
               </div>
             </div>
@@ -359,7 +359,7 @@ export function WorkshopSignaturesSection({
               type="button"
               onClick={onOpenDeliveryPanel}
               disabled={!isOnline || isSubmittingDelivery}
-              className="btn-primary min-h-[42px] whitespace-nowrap sm:min-h-[38px]"
+              className="btn-primary min-h-[44px] whitespace-nowrap sm:min-h-[38px]"
             >
               <PenTool className="h-4 w-4" />
               <span>Entregar y firmar</span>

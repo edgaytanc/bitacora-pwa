@@ -72,7 +72,7 @@ export function ClientsFiltersBar({
                   }`}
                 >
                   <span>{tab.label}</span>
-                  <span className="measured text-xs opacity-80">{tab.count}</span>
+                  <span className="measured text-xs">{tab.count}</span>
                 </button>
               );
             })}

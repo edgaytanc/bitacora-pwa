@@ -16,6 +16,7 @@ export default {
         muted: withOpacity('--color-muted'),
         rule: withOpacity('--color-rule'),
         'rule-2': withOpacity('--color-rule-2'),
+        scrim: withOpacity('--color-scrim'),
         accent: withOpacity('--color-accent'),
         'accent-ink': withOpacity('--color-accent-ink'),
         'accent-soft': withOpacity('--color-accent-soft'),

@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {
   useCallback,
   useEffect,
@@ -59,8 +60,40 @@ interface FormValues {
 
 interface FieldErrors {
   name?: string;
+  tax_id?: string;
+  phone?: string;
   email?: string;
+  address?: string;
   logo?: string;
+}
+
+function extractFieldErrorsFrom400(error: unknown): FieldErrors {
+  if (!axios.isAxiosError(error) || error.response?.status !== 400) {
+    return {};
+  }
+  const data = error.response.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return {};
+  }
+  const record = data as Record<string, unknown>;
+  const mapped: FieldErrors = {};
+  const keys: Array<keyof FieldErrors> = [
+    'name',
+    'tax_id',
+    'phone',
+    'email',
+    'address',
+    'logo',
+  ];
+  for (const key of keys) {
+    const val = record[key];
+    if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
+      mapped[key] = val[0];
+    } else if (typeof val === 'string' && val.trim()) {
+      mapped[key] = val.trim();
+    }
+  }
+  return mapped;
 }
 
 interface FeedbackMessage {
@@ -107,6 +140,7 @@ export function OrganizationSettingsPage() {
   const [selectedLogoPreviewUrl, setSelectedLogoPreviewUrl] = useState<string | null>(null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [logoPreviewError, setLogoPreviewError] = useState(false);
 
   const [loading, setLoading] = useState(!user?.organization);
   const [refreshing, setRefreshing] = useState(false);
@@ -223,6 +257,12 @@ export function OrganizationSettingsPage() {
     return org?.logo || null;
   }, [selectedLogoPreviewUrl, removeLogo, org?.logo]);
 
+  useEffect(() => {
+    setLogoPreviewError(false);
+  }, [effectivePreviewLogo]);
+
+  const visiblePreviewLogo = effectivePreviewLogo && !logoPreviewError ? effectivePreviewLogo : null;
+
   const hasTextChanges = useMemo(() => {
     const baseline = orgToForm(org);
     return (
@@ -261,14 +301,18 @@ export function OrganizationSettingsPage() {
   }, [hasChanges, saving]);
 
   const previewCompanyName = form.name.trim() || org?.name || 'TRAZIX';
+  const isDefaultBrandName = previewCompanyName.toUpperCase() === 'TRAZIX';
+  const simulatedTabTitle = isDefaultBrandName
+    ? 'TRAZIX'
+    : `${previewCompanyName} — TRAZIX`;
+  const simulatedSidebarSubtitle = isDefaultBrandName
+    ? 'Servicio en Sitio'
+    : 'TRAZIX · Servicio en Sitio';
 
   const handleFieldChange = (field: keyof FormValues, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
-    if (field === 'name' && fieldErrors.name) {
-      setFieldErrors((prev) => ({ ...prev, name: undefined }));
-    }
-    if (field === 'email' && fieldErrors.email) {
-      setFieldErrors((prev) => ({ ...prev, email: undefined }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
     }
     if (feedback) setFeedback(null);
   };
@@ -388,6 +432,15 @@ export function OrganizationSettingsPage() {
       });
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
+      const serverFieldErrors = extractFieldErrorsFrom400(err);
+      if (Object.keys(serverFieldErrors).length > 0) {
+        setFieldErrors(serverFieldErrors);
+        if (serverFieldErrors.name) {
+          nameInputRef.current?.focus();
+        } else if (serverFieldErrors.email) {
+          emailInputRef.current?.focus();
+        }
+      }
       setFeedback({
         type: 'err',
         text: extractApiError(err, 'No se pudieron guardar los cambios de la empresa.'),
@@ -587,14 +640,14 @@ export function OrganizationSettingsPage() {
                 )}
               </div>
 
-              {/* NIT / RFC / Tax ID */}
+              {/* NIT / RFC */}
               <div>
                 <label
                   htmlFor="org-tax-id"
                   className="mb-1.5 block text-xs font-medium text-ink-2"
                 >
-                  NIT / RFC / Identificación fiscal{' '}
-                  <span className="font-normal text-muted">(opcional)</span>
+                  NIT / RFC{' '}
+                  <span className="font-normal text-muted">(identificación fiscal, opcional)</span>
                 </label>
                 <input
                   id="org-tax-id"
@@ -604,8 +657,15 @@ export function OrganizationSettingsPage() {
                   value={form.tax_id}
                   onChange={(e) => handleFieldChange('tax_id', e.target.value)}
                   placeholder="Ej. 12345678-9 o STI240101ABC"
-                  className="field-input measured"
+                  aria-invalid={Boolean(fieldErrors.tax_id)}
+                  aria-describedby={fieldErrors.tax_id ? 'org-tax-id-error' : undefined}
+                  className={`field-input measured ${fieldErrors.tax_id ? 'border-bad' : ''}`}
                 />
+                {fieldErrors.tax_id && (
+                  <p id="org-tax-id-error" role="alert" className="mt-1 text-xs text-bad">
+                    {fieldErrors.tax_id}
+                  </p>
+                )}
               </div>
 
               {/* Teléfono y Correo */}
@@ -627,9 +687,16 @@ export function OrganizationSettingsPage() {
                       value={form.phone}
                       onChange={(e) => handleFieldChange('phone', e.target.value)}
                       placeholder="+502 2200-0000"
-                      className="field-input pl-10"
+                      aria-invalid={Boolean(fieldErrors.phone)}
+                      aria-describedby={fieldErrors.phone ? 'org-phone-error' : undefined}
+                      className={`field-input pl-10 ${fieldErrors.phone ? 'border-bad' : ''}`}
                     />
                   </div>
+                  {fieldErrors.phone && (
+                    <p id="org-phone-error" role="alert" className="mt-1 text-xs text-bad">
+                      {fieldErrors.phone}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -645,6 +712,7 @@ export function OrganizationSettingsPage() {
                       ref={emailInputRef}
                       id="org-email"
                       type="email"
+                      maxLength={254}
                       disabled={!isOnline || saving}
                       value={form.email}
                       onChange={(e) => handleFieldChange('email', e.target.value)}
@@ -679,9 +747,16 @@ export function OrganizationSettingsPage() {
                     value={form.address}
                     onChange={(e) => handleFieldChange('address', e.target.value)}
                     placeholder="Calle, número, edificio, zona, ciudad..."
-                    className="field-input min-h-[88px] resize-y py-2.5 pl-10"
+                    aria-invalid={Boolean(fieldErrors.address)}
+                    aria-describedby={fieldErrors.address ? 'org-address-error' : undefined}
+                    className={`field-input min-h-[88px] resize-y py-2.5 pl-10 ${fieldErrors.address ? 'border-bad' : ''}`}
                   />
                 </div>
+                {fieldErrors.address && (
+                  <p id="org-address-error" role="alert" className="mt-1 text-xs text-bad">
+                    {fieldErrors.address}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -750,26 +825,28 @@ export function OrganizationSettingsPage() {
                     <span className="h-2 w-2 rounded-full bg-rule-2" />
                   </div>
                   <div className="flex min-w-0 max-w-[220px] items-center gap-1.5 rounded-t border border-b-0 border-rule bg-paper-2 px-2.5 py-1 text-[11px] text-ink-2">
-                    {effectivePreviewLogo ? (
+                    {visiblePreviewLogo ? (
                       <img
-                        src={effectivePreviewLogo}
+                        src={visiblePreviewLogo}
                         alt=""
+                        onError={() => setLogoPreviewError(true)}
                         className="h-3.5 w-3.5 shrink-0 rounded-[2px] object-contain"
                       />
                     ) : (
                       <ClipboardCheck className="h-3.5 w-3.5 shrink-0 text-accent" />
                     )}
-                    <span className="truncate">{previewCompanyName} — TRAZIX</span>
+                    <span className="truncate">{simulatedTabTitle}</span>
                   </div>
                 </div>
 
                 {/* Simulación de cabecera del sidebar */}
                 <div className="flex items-center gap-3 bg-paper-2 px-4 py-3">
-                  {effectivePreviewLogo ? (
+                  {visiblePreviewLogo ? (
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-pill border border-rule-2 bg-paper-3 p-1">
                       <img
-                        src={effectivePreviewLogo}
+                        src={visiblePreviewLogo}
                         alt={`Vista previa del logo de ${previewCompanyName}`}
+                        onError={() => setLogoPreviewError(true)}
                         className="h-full w-full object-contain"
                       />
                     </div>
@@ -780,7 +857,7 @@ export function OrganizationSettingsPage() {
                   )}
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-ink">{previewCompanyName}</p>
-                    <p className="truncate text-xs text-muted">TRAZIX · Servicio en Sitio</p>
+                    <p className="truncate text-xs text-muted">{simulatedSidebarSubtitle}</p>
                   </div>
                 </div>
               </div>
@@ -793,7 +870,11 @@ export function OrganizationSettingsPage() {
                   e.preventDefault();
                   if (isOnline && !saving) setIsDraggingOver(true);
                 }}
-                onDragLeave={() => setIsDraggingOver(false)}
+                onDragLeave={(e) => {
+                  const related = e.relatedTarget as Node | null;
+                  if (related && e.currentTarget.contains(related)) return;
+                  setIsDraggingOver(false);
+                }}
                 onDrop={handleDrop}
                 className={`rounded-card border border-dashed p-4 transition-colors duration-micro ${
                   isDraggingOver
@@ -815,10 +896,11 @@ export function OrganizationSettingsPage() {
 
                 <div className="flex items-center gap-4">
                   <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-card border border-rule bg-paper-2 p-1.5">
-                    {effectivePreviewLogo ? (
+                    {visiblePreviewLogo ? (
                       <img
-                        src={effectivePreviewLogo}
+                        src={visiblePreviewLogo}
                         alt="Logotipo actual de la empresa"
+                        onError={() => setLogoPreviewError(true)}
                         className="h-full w-full object-contain"
                       />
                     ) : (
@@ -891,7 +973,7 @@ export function OrganizationSettingsPage() {
                   {removeLogo && org?.logo && !selectedLogoFile && (
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={!isOnline || saving}
                       onClick={handleRestoreLogo}
                       className="btn-secondary whitespace-nowrap"
                     >
@@ -942,7 +1024,7 @@ export function OrganizationSettingsPage() {
             aria-modal="true"
             aria-labelledby="org-unsaved-changes-title"
             onClick={() => blocker.reset?.()}
-            className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
+            className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-[1px]"
           >
             <div
               ref={blockerDialogRef}

@@ -86,7 +86,7 @@ export function WorkshopOrderCard({
           </Link>
 
           {order.is_urgent && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-bad/40 bg-bad-soft px-1.5 py-0.5 text-[11px] font-medium leading-tight text-bad xl:text-[10px]">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-bad/40 bg-bad-soft px-1.5 py-0.5 text-[11px] font-medium leading-tight text-bad">
               <Flame className="h-3 w-3 shrink-0" />
               Urgente
             </span>

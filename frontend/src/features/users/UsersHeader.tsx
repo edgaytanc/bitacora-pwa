@@ -20,7 +20,7 @@ export function UsersHeader({ isOnline, loading, onRefresh, onCreate }: UsersHea
           </span>
         </div>
         <p className="mt-1 text-sm text-muted">
-          Administra técnicos y administradores dentro de tu organización.
+          Administra técnicos, personal de recepción y administradores dentro de tu organización.
         </p>
       </div>
 

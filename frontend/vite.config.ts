@@ -18,8 +18,8 @@ export default defineConfig(({ mode }) => {
           short_name: 'TRAZIX',
           description:
             'TRAZIX — Plataforma offline-first de visitas técnicas, taller, evidencia fotográfica y firma de cliente.',
-          theme_color: '#0f172a',
-          background_color: '#f8fafc',
+          theme_color: '#101216',
+          background_color: '#f7f6f2',
           display: 'standalone',
           orientation: 'portrait-primary',
           scope: '/',

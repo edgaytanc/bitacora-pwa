@@ -70,7 +70,7 @@ export function ReportsScopeSummary({
           {scopeChips.map((chip) => (
             <span
               key={chip.key}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-pill border border-rule-2 bg-paper-3 pl-2.5 pr-1 text-xs text-ink sm:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-pill border border-rule-2 bg-paper-3 pl-2.5 pr-0.5 text-xs text-ink sm:min-h-[28px] sm:pr-1"
             >
               <span className="text-muted">{chip.label}:</span>
               <span className="font-medium text-ink">{chip.value}</span>
@@ -78,7 +78,7 @@ export function ReportsScopeSummary({
                 type="button"
                 onClick={() => onRemoveFilter(chip.key)}
                 aria-label={`Quitar filtro ${chip.label}: ${chip.value}`}
-                className="flex h-9 w-9 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-2 hover:text-ink sm:h-6 sm:w-6"
+                className="flex h-11 w-11 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-2 hover:text-ink sm:h-6 sm:w-6"
               >
                 <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
               </button>

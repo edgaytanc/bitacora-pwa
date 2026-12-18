@@ -1,8 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <rect x="108" y="88" width="296" height="352" rx="32" fill="#1e293b" stroke="#38bdf8" stroke-width="16"/>
-  <rect x="184" y="56" width="144" height="56" rx="16" fill="#2563eb"/>
-  <path d="M168 208h176M168 272h176M168 336h112" stroke="#e2e8f0" stroke-width="22" stroke-linecap="round"/>
-  <circle cx="356" cy="344" r="56" fill="#22c55e"/>
-  <path d="M332 344l18 18 34-36" fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Console Graphite Ground (maskable safe-zone compliant) -->
+  <rect width="512" height="512" rx="112" fill="#101216"/>
+  <!-- Hairline Console panel border built with filled geometry for cross-renderer fidelity -->
+  <rect x="34" y="34" width="444" height="444" rx="88" fill="#2d3139"/>
+  <rect x="40" y="40" width="432" height="432" rx="82" fill="#191c22"/>
+  <!-- Corner technical ticks (filled geometry) -->
+  <rect x="92" y="92" width="28" height="8" rx="4" fill="#3a404c"/>
+  <rect x="92" y="92" width="8" height="28" rx="4" fill="#3a404c"/>
+  <rect x="392" y="92" width="28" height="8" rx="4" fill="#3a404c"/>
+  <rect x="412" y="92" width="8" height="28" rx="4" fill="#3a404c"/>
+  <rect x="92" y="412" width="28" height="8" rx="4" fill="#3a404c"/>
+  <rect x="92" y="392" width="8" height="28" rx="4" fill="#3a404c"/>
+  <rect x="392" y="412" width="28" height="8" rx="4" fill="#3a404c"/>
+  <rect x="412" y="392" width="8" height="28" rx="4" fill="#3a404c"/>
+  <!-- Unified TRAZIX Geometric 'T' Console Monogram -->
+  <path d="M138 144h236c9.9 0 18 8.1 18 18v18c0 9.9-8.1 18-18 18h-90v160c0 9.9-8.1 18-18 18h-20c-9.9 0-18-8.1-18-18V198h-90c-9.9 0-18-8.1-18-18v-18c0-9.9 8.1-18 18-18z" fill="#f3f4f6"/>
+  <!-- Chromatic Amber Trace Rail & Node (bottom-left) -->
+  <rect x="128" y="308" width="76" height="20" rx="10" fill="#f2a93b"/>
+  <circle cx="138" cy="318" r="20" fill="#f2a93b"/>
+  <circle cx="138" cy="318" r="7" fill="#191c22"/>
+  <!-- Instrument Telemetry Bars (right) -->
+  <rect x="308" y="246" width="76" height="20" rx="10" fill="#6ea8e5"/>
+  <rect x="308" y="286" width="52" height="20" rx="10" fill="#f2a93b"/>
+  <rect x="308" y="326" width="32" height="20" rx="10" fill="#3a404c"/>
 </svg>

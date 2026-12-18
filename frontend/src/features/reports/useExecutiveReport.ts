@@ -25,12 +25,14 @@ import {
   REPORT_SERVICE_TYPES,
 } from './offlineReportAggregator';
 import type {
+  ClientOption,
   DatePresetId,
   ReportDataSource,
   ScopeChip,
   ScopeFilterKey,
   TechnicianOption,
 } from './types';
+import { toLocalDateKey } from '../../utils/dateLocal';
 import {
   buildDatePresets,
   formatPeriodSummary,
@@ -97,6 +99,25 @@ export function useExecutiveReport() {
   const [report, setReport] = useState<ExecutiveReportResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [useLocalFallbackOnError, setUseLocalFallbackOnError] = useState(false);
+  const [todayKey, setTodayKey] = useState(() => toLocalDateKey(new Date()));
+
+  useEffect(() => {
+    const syncTodayKey = () => {
+      const current = toLocalDateKey(new Date());
+      setTodayKey((prev) => (prev === current ? prev : current));
+    };
+    const intervalId = window.setInterval(syncTodayKey, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncTodayKey();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   const reportAbortRef = useRef<AbortController | null>(null);
   const techniciansAbortRef = useRef<AbortController | null>(null);
@@ -247,7 +268,8 @@ export function useExecutiveReport() {
 
     for (const tech of technicians) {
       if (tech.id) {
-        map.set(tech.id, tech.full_name || tech.username);
+        const baseName = tech.full_name || tech.username;
+        map.set(tech.id, tech.is_active === false ? `${baseName} (Inactivo)` : baseName);
       }
     }
 
@@ -273,6 +295,42 @@ export function useExecutiveReport() {
       .map(([id, label]) => ({ id, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base' }));
   }, [technicians, report?.by_technician, localLogs, filters.technician]);
+
+  // Catálogo resiliente de clientes: Dexie + reporte + bitácoras locales + fallback activo (MED-19)
+  const clientOptions = useMemo<ClientOption[]>(() => {
+    const map = new Map<string, string>();
+
+    for (const client of localClients) {
+      if (client.id) {
+        map.set(
+          client.id,
+          client.isActive === false ? `${client.name} (Inactivo)` : client.name
+        );
+      }
+    }
+
+    if (report?.by_client) {
+      for (const row of report.by_client) {
+        if (row.client_id && !map.has(row.client_id)) {
+          map.set(row.client_id, row.client_name || 'Cliente sin nombre');
+        }
+      }
+    }
+
+    for (const log of localLogs) {
+      if (log.clientId && !map.has(log.clientId)) {
+        map.set(log.clientId, log.clientName || 'Cliente sin nombre');
+      }
+    }
+
+    if (filters.client && !map.has(filters.client)) {
+      map.set(filters.client, 'Cliente seleccionado');
+    }
+
+    return Array.from(map.entries())
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base' }));
+  }, [localClients, report?.by_client, localLogs, filters.client]);
 
   // Estados explícitos de vista (sin mezclar silenciosamente offlineFallbackReport)
   const isOfflineMode = !isOnline;
@@ -318,7 +376,8 @@ export function useExecutiveReport() {
       filters.service_type
   );
 
-  const datePresets = useMemo(() => buildDatePresets(), []);
+  // Presets de fecha reactivos al cruce de medianoche (LOW-07)
+  const datePresets = useMemo(() => buildDatePresets(), [todayKey]);
   const activePreset = useMemo<DatePresetId | null>(
     () => resolveActiveDatePreset(filters.date_from, filters.date_to, datePresets),
     [filters.date_from, filters.date_to, datePresets]
@@ -352,9 +411,7 @@ export function useExecutiveReport() {
 
     if (filters.client) {
       const clientLabel =
-        localClients.find((c) => c.id === filters.client)?.name ||
-        report?.by_client.find((c) => c.client_id === filters.client)?.client_name ||
-        'Cliente';
+        clientOptions.find((c) => c.id === filters.client)?.label || 'Cliente';
       chips.push({
         key: 'client',
         label: 'Cliente',
@@ -379,7 +436,7 @@ export function useExecutiveReport() {
     }
 
     return chips;
-  }, [filters, periodLabel, technicianOptions, localClients, report?.by_client]);
+  }, [filters, periodLabel, technicianOptions, clientOptions]);
 
   // Acciones de filtros
   const setFilterField = useCallback(
@@ -460,6 +517,7 @@ export function useExecutiveReport() {
     localLogsCount: localLogs.length,
     openSyncDrawer,
     localClients,
+    clientOptions,
     technicianOptions,
     techniciansError,
     loadTechnicians,

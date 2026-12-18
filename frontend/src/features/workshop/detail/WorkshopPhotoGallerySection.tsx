@@ -219,7 +219,7 @@ export function WorkshopPhotoGallerySection({
               : 'border-rule bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
           }`}
         >
-          Todas <span className="measured opacity-80">({photos.length})</span>
+          Todas <span className="measured">({photos.length})</span>
         </button>
 
         {WORKSHOP_PHOTO_CATEGORIES.map((cat) => {
@@ -242,7 +242,7 @@ export function WorkshopPhotoGallerySection({
               }`}
             >
               {cat.label}{' '}
-              <span className="measured opacity-80">({countsByCategory[cat.value]})</span>
+              <span className="measured">({countsByCategory[cat.value]})</span>
             </button>
           );
         })}
@@ -304,7 +304,7 @@ export function WorkshopPhotoGallerySection({
                 <button
                   type="button"
                   onClick={() => setDiscardUploaderConfirm(false)}
-                  className="btn-secondary min-h-[36px] px-2.5 py-1 text-xs sm:min-h-[30px]"
+                  className="btn-secondary min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
                 >
                   Seguir
                 </button>
@@ -315,7 +315,7 @@ export function WorkshopPhotoGallerySection({
                     setDiscardUploaderConfirm(false);
                     setShowUploader(false);
                   }}
-                  className="btn-danger min-h-[36px] px-2.5 py-1 text-xs sm:min-h-[30px]"
+                  className="btn-danger min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
                 >
                   Descartar
                 </button>
@@ -371,7 +371,11 @@ export function WorkshopPhotoGallerySection({
             return (
               <figure
                 key={photo.id}
-                className="group overflow-hidden rounded-card border border-rule bg-paper-2 transition-colors duration-micro hover:border-rule-2"
+                className={`group flex flex-col overflow-hidden rounded-card border bg-paper-2 transition-colors duration-micro ${
+                  awaitingConfirm
+                    ? 'border-bad ring-1 ring-inset ring-bad/40'
+                    : 'border-rule hover:border-rule-2'
+                }`}
               >
                 <div className="relative aspect-[4/3] bg-paper-3">
                   <button
@@ -405,56 +409,56 @@ export function WorkshopPhotoGallerySection({
                       onClick={() => setConfirmDeleteId(photo.id)}
                       aria-label="Eliminar fotografía"
                       title="Eliminar foto"
-                      className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-pill border border-bad/40 bg-paper-2/95 text-bad transition-colors duration-micro hover:bg-bad hover:text-bad-ink sm:h-8 sm:w-8"
+                      className="absolute right-1.5 top-1.5 inline-flex h-11 w-11 items-center justify-center rounded-pill border border-bad/40 bg-paper-2/95 text-bad transition-colors duration-micro hover:bg-bad hover:text-bad-ink sm:right-2 sm:top-2 sm:h-8 sm:w-8"
                     >
                       {isDeleting ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none sm:h-3.5 sm:w-3.5" />
                       ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       )}
                     </button>
                   )}
-
-                  {canEdit && awaitingConfirm && (
-                    <div
-                      role="alert"
-                      className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-paper-2/95 p-3 text-center"
-                    >
-                      <p className="text-xs font-medium text-ink">¿Eliminar fotografía?</p>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="btn-secondary min-h-[36px] px-2.5 py-1 text-xs sm:min-h-[30px]"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isDeleting || !isOnline}
-                          onClick={() => {
-                            setConfirmDeleteId(null);
-                            void onDeletePhoto(photo.id);
-                          }}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-pill border border-bad bg-bad px-2.5 py-1 text-xs font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50 sm:min-h-[30px]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Eliminar</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
 
-                <figcaption className="space-y-0.5 border-t border-rule px-2.5 py-2 text-xs">
-                  <p className="line-clamp-2 text-ink-2">
-                    {photo.caption || `Evidencia de ${label.toLowerCase()}`}
-                  </p>
-                  <p className="measured text-[11px] text-muted">
-                    {formatWorkshopDate(photo.uploaded_at)}
-                  </p>
-                </figcaption>
+                {canEdit && awaitingConfirm ? (
+                  <div
+                    role="alert"
+                    className="flex flex-1 flex-col justify-between gap-2 border-t border-bad/40 bg-bad-soft/45 p-2.5 text-center"
+                  >
+                    <p className="text-xs font-medium text-bad">¿Eliminar fotografía?</p>
+                    <div className="flex flex-col gap-1.5 sm:flex-row">
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="btn-secondary min-h-[44px] w-full flex-1 justify-center px-2 py-1 text-xs sm:min-h-[32px]"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeleting || !isOnline}
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          void onDeletePhoto(photo.id);
+                        }}
+                        className="inline-flex min-h-[44px] w-full flex-1 items-center justify-center gap-1 rounded-pill border border-bad bg-bad px-2 py-1 text-xs font-medium text-bad-ink transition-colors duration-micro hover:opacity-90 disabled:opacity-50 sm:min-h-[32px]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Eliminar</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <figcaption className="space-y-0.5 border-t border-rule px-2.5 py-2 text-xs">
+                    <p className="line-clamp-2 text-ink-2">
+                      {photo.caption || `Evidencia de ${label.toLowerCase()}`}
+                    </p>
+                    <p className="measured text-[11px] text-muted">
+                      {formatWorkshopDate(photo.uploaded_at)}
+                    </p>
+                  </figcaption>
+                )}
               </figure>
             );
           })}

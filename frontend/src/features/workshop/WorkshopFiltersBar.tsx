@@ -1,5 +1,6 @@
 import {
   Columns3,
+  Filter,
   Flame,
   List,
   RotateCcw,
@@ -8,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  WORKSHOP_ALL_STATUSES,
   WORKSHOP_STATUS_LABELS,
   type WorkshopStatus,
   type WorkshopViewMode,
@@ -22,12 +24,15 @@ interface WorkshopFiltersBarProps {
   technicianOptions: WorkshopTechnicianOption[];
   urgentOnly: boolean;
   onUrgentOnlyChange: (value: boolean) => void;
+  urgentActiveCount: number;
   statusFilter: WorkshopStatus | null;
+  onStatusFilterChange: (status: WorkshopStatus | null) => void;
   onClearStatusFilter: () => void;
   viewMode: WorkshopViewMode;
   onViewModeChange: (mode: WorkshopViewMode) => void;
   filteredCount: number;
   totalCount: number;
+  hiddenCancelledInKanbanCount: number;
   hasActiveFilters: boolean;
   onClearFilters: () => void;
 }
@@ -40,15 +45,23 @@ export function WorkshopFiltersBar({
   technicianOptions,
   urgentOnly,
   onUrgentOnlyChange,
+  urgentActiveCount,
   statusFilter,
+  onStatusFilterChange,
   onClearStatusFilter,
   viewMode,
   onViewModeChange,
   filteredCount,
   totalCount,
+  hiddenCancelledInKanbanCount,
   hasActiveFilters,
   onClearFilters,
 }: WorkshopFiltersBarProps) {
+  const visibleCount =
+    viewMode === 'kanban'
+      ? Math.max(0, filteredCount - hiddenCancelledInKanbanCount)
+      : filteredCount;
+
   return (
     <div className="surface-card space-y-3 p-3.5 sm:p-4">
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
@@ -75,9 +88,28 @@ export function WorkshopFiltersBar({
           )}
         </div>
 
-        {/* Controles: filtro técnico, toggle urgentes y selector de vista */}
+        {/* Controles: filtro estado, filtro técnico, toggle urgentes y selector de vista */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[180px] flex-1 sm:flex-none">
+          <div className="relative min-w-[168px] flex-1 sm:flex-none">
+            <Filter className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+            <select
+              value={statusFilter || ''}
+              onChange={(e) =>
+                onStatusFilterChange((e.target.value as WorkshopStatus) || null)
+              }
+              aria-label="Filtrar por estado"
+              className="field-input py-2 pl-8 pr-7 text-base sm:min-h-[38px] sm:py-1.5 sm:text-xs"
+            >
+              <option value="">Todos los estados</option>
+              {WORKSHOP_ALL_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {WORKSHOP_STATUS_LABELS[st]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative min-w-[168px] flex-1 sm:flex-none">
             <UserCheck className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <select
               value={technicianFilter}
@@ -107,6 +139,7 @@ export function WorkshopFiltersBar({
           >
             <Flame className="h-3.5 w-3.5 shrink-0" />
             <span>Solo urgentes</span>
+            <span className="measured">({urgentActiveCount})</span>
           </button>
 
           {/* Selector de vista Kanban / Lista */}
@@ -150,9 +183,20 @@ export function WorkshopFiltersBar({
         <div className="flex flex-wrap items-center gap-2 text-muted">
           <span>
             Mostrando{' '}
-            <span className="measured font-medium text-ink">{filteredCount}</span> de{' '}
+            <span className="measured font-medium text-ink">{visibleCount}</span> de{' '}
             <span className="measured font-medium text-ink-2">{totalCount}</span>{' '}
             {totalCount === 1 ? 'orden' : 'órdenes'}
+            {hiddenCancelledInKanbanCount > 0 && (
+              <>
+                {' · '}
+                <span className="measured font-medium text-ink-2">
+                  {hiddenCancelledInKanbanCount}
+                </span>{' '}
+                {hiddenCancelledInKanbanCount === 1
+                  ? 'cancelada oculta en Kanban'
+                  : 'canceladas ocultas en Kanban'}
+              </>
+            )}
           </span>
 
           {statusFilter && (

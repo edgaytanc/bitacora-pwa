@@ -129,7 +129,7 @@ export function WorkshopKanbanBoard({
           <button
             type="button"
             onClick={onSwitchToList}
-            className="btn-secondary min-h-[40px] px-3 py-1 text-xs sm:min-h-[32px]"
+            className="btn-secondary min-h-[44px] px-3 py-1 text-xs sm:min-h-[32px]"
           >
             <List className="h-3.5 w-3.5" />
             <span>Ver en vista Lista</span>
@@ -138,7 +138,7 @@ export function WorkshopKanbanBoard({
       )}
 
       <section aria-label="Tablero Kanban de taller" className="w-full min-w-0">
-        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+        <div className="flex w-full snap-x snap-mandatory gap-3 overflow-x-auto pb-2 2xl:grid 2xl:grid-cols-5 2xl:snap-none 2xl:overflow-visible 2xl:pb-0">
           {WORKSHOP_KANBAN_COLUMNS.map((column) => {
             const columnOrders = ordersByColumn[column.status];
             const isDropTarget = dragOverColumn === column.status;
@@ -151,7 +151,7 @@ export function WorkshopKanbanBoard({
                 onDragOver={(e) => handleColumnDragOver(e, column.status)}
                 onDragLeave={(e) => handleColumnDragLeave(e, column.status)}
                 onDrop={(e) => handleColumnDrop(e, column.status)}
-                className={`flex min-w-0 flex-col rounded-card border transition-colors duration-micro ${
+                className={`flex w-[252px] min-w-[232px] shrink-0 snap-start flex-col rounded-card border transition-colors duration-micro 2xl:w-auto 2xl:min-w-0 2xl:shrink ${
                   isDropTarget
                     ? 'border-accent bg-accent-soft/25'
                     : activeStatusFilter === column.status

@@ -92,9 +92,20 @@ export function ReportsStatusBanners({
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-            <span>
-              Mostrando estimación con caché local porque el servidor no respondió ({loadError}).
-            </span>
+            <div className="space-y-1">
+              <p>
+                Mostrando estimación con caché local porque el servidor no respondió ({loadError}).
+              </p>
+              {isLogsCacheTruncated && (
+                <p className="font-medium text-ink">
+                  Estimación basada en <span className="measured">{localLogsCount}</span> de{' '}
+                  <span className="measured">
+                    {totalRemoteLogsCount > 0 ? totalRemoteLogsCount : localLogsCount}
+                  </span>{' '}
+                  bitácoras sincronizadas en este dispositivo.
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"

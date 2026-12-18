@@ -461,7 +461,7 @@ export function WorkshopItemsTable({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="btn-secondary min-h-[40px] px-3 py-1 text-xs"
+                            className="btn-secondary min-h-[44px] px-3 py-1 text-xs"
                           >
                             Cancelar
                           </button>
@@ -469,7 +469,7 @@ export function WorkshopItemsTable({
                             type="button"
                             disabled={!isOnline || isDeletingRow}
                             onClick={() => void handleConfirmDelete(item.id)}
-                            className="inline-flex min-h-[40px] items-center gap-1 rounded-pill border border-bad bg-bad px-3 py-1 text-xs font-medium text-bad-ink disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-pill border border-bad bg-bad px-3 py-1 text-xs font-medium text-bad-ink disabled:opacity-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             <span>Eliminar</span>
@@ -482,7 +482,7 @@ export function WorkshopItemsTable({
                           type="button"
                           onClick={() => handleStartEdit(item)}
                           disabled={!isOnline || isDeletingRow}
-                          className="btn-secondary min-h-[40px] px-3 py-1 text-xs"
+                          className="btn-secondary min-h-[44px] px-3 py-1 text-xs"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           <span>Editar</span>
@@ -491,7 +491,7 @@ export function WorkshopItemsTable({
                           type="button"
                           onClick={() => setConfirmDeleteId(item.id)}
                           disabled={!isOnline || isDeletingRow}
-                          className="btn-danger min-h-[40px] px-3 py-1 text-xs"
+                          className="btn-danger min-h-[44px] px-3 py-1 text-xs"
                         >
                           {isDeletingRow ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />

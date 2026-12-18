@@ -95,7 +95,7 @@ export function PhotoLightboxModal({
       aria-modal="true"
       aria-label={`Evidencia fotográfica ${activeIndex + 1} de ${photos.length}`}
       onClick={onClose}
-      className="fixed inset-0 z-modal flex items-center justify-center bg-ink/70 p-3 backdrop-blur-[1px] sm:p-6"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/80 p-3 backdrop-blur-[1px] sm:p-6"
     >
       <div
         ref={modalCardRef}

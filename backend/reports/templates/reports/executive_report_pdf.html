@@ -237,7 +237,7 @@
       <div>
         <h1 class="org-name">{{ org.name }}</h1>
         <div class="org-meta">
-          {% if org.tax_id %}RFC / Tax ID: {{ org.tax_id }}<br />{% endif %}
+          {% if org.tax_id %}<strong>NIT / RFC:</strong> {{ org.tax_id }}<br />{% endif %}
           {% if org.address %}{{ org.address }}<br />{% endif %}
           {% if org.phone %}Tel: {{ org.phone }}{% endif %}
           {% if org.phone and org.email %} · {% endif %}

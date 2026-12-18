@@ -310,7 +310,7 @@ class ServiceLogPDFView(APIView):
             if request.query_params.get("download") in ("1", "true", "yes")
             else "inline"
         )
-        filename = f"bitacora_{service_log.correlative:04d}.pdf"
+        filename = f"trazix_acta_{service_log.correlative:04d}.pdf"
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
         return response
@@ -353,10 +353,44 @@ class ExecutiveReportView(APIView):
         )
 
         report_tz = _resolve_report_timezone(request.query_params.get("tz"))
-        date_from_raw = request.query_params.get("date_from") or ""
-        date_to_raw = request.query_params.get("date_to") or ""
-        date_from = parse_date(date_from_raw)
-        date_to = parse_date(date_to_raw)
+        date_from_raw = (request.query_params.get("date_from") or "").strip()
+        date_to_raw = (request.query_params.get("date_to") or "").strip()
+
+        def _safe_parse_date(raw: str):
+            if not raw:
+                return None
+            try:
+                return parse_date(raw)
+            except ValueError:
+                return None
+
+        date_from = _safe_parse_date(date_from_raw)
+        date_to = _safe_parse_date(date_to_raw)
+
+        validation_errors: dict[str, list[str]] = {}
+        if date_from_raw and date_from is None:
+            validation_errors["date_from"] = [
+                "Formato de fecha inválido. Usa YYYY-MM-DD."
+            ]
+        if date_to_raw and date_to is None:
+            validation_errors["date_to"] = [
+                "Formato de fecha inválido. Usa YYYY-MM-DD."
+            ]
+        if date_from and date_to and date_from > date_to:
+            validation_errors["date_range"] = [
+                "La fecha 'date_from' no puede ser posterior a 'date_to'."
+            ]
+
+        export_format = (
+            request.query_params.get("export") or "json"
+        ).strip().lower()
+        if export_format not in ("json", "csv", "pdf"):
+            validation_errors["export"] = [
+                "Formato de exportación inválido. Valores permitidos: json, csv, pdf."
+            ]
+
+        if validation_errors:
+            return Response(validation_errors, status=status.HTTP_400_BAD_REQUEST)
 
         # Rango datetime timezone-aware sargable para aprovechar índice ["organization", "-started_at"] (MED-15)
         if date_from:
@@ -402,9 +436,6 @@ class ExecutiveReportView(APIView):
         report_data = _build_executive_report_payload(
             organization, qs, applied_filters, report_tz=report_tz
         )
-        export_format = (
-            request.query_params.get("export") or "json"
-        ).strip().lower()
         today_stamp = timezone.localtime(timezone.now(), report_tz).strftime("%Y%m%d")
 
         if export_format == "csv":
@@ -447,7 +478,7 @@ class ExecutiveReportView(APIView):
                 buffer.getvalue(), content_type="text/csv; charset=utf-8"
             )
             response["Content-Disposition"] = (
-                f'attachment; filename="reporte_ejecutivo_{today_stamp}.csv"'
+                f'attachment; filename="trazix_reporte_ejecutivo_{today_stamp}.csv"'
             )
             return response
 
@@ -463,7 +494,7 @@ class ExecutiveReportView(APIView):
             )
             response = HttpResponse(pdf_bytes, content_type="application/pdf")
             response["Content-Disposition"] = (
-                f'attachment; filename="reporte_ejecutivo_{today_stamp}.pdf"'
+                f'attachment; filename="trazix_reporte_ejecutivo_{today_stamp}.pdf"'
             )
             return response
 

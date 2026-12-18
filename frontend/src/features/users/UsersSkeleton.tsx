@@ -53,9 +53,9 @@ export function UsersSkeleton() {
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="flex items-center justify-end gap-1.5">
-                      <div className="h-8 w-16 rounded-pill bg-paper-3" />
-                      <div className="h-8 w-24 rounded-pill bg-paper-3" />
-                      <div className="h-8 w-24 rounded-pill bg-paper-3" />
+                      <div className="h-9 w-16 rounded-pill bg-paper-3" />
+                      <div className="h-9 w-24 rounded-pill bg-paper-3" />
+                      <div className="h-9 w-24 rounded-pill bg-paper-3" />
                     </div>
                   </td>
                 </tr>

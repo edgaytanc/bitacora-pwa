@@ -64,7 +64,7 @@ export function ExecutiveReportsPage() {
         activePreset={r.activePreset}
         technicianOptions={r.technicianOptions}
         techniciansError={r.techniciansError}
-        localClients={r.localClients}
+        clientOptions={r.clientOptions}
         onFilterChange={r.setFilterField}
         onApplyDatePreset={r.applyDatePreset}
         onSwapDateRange={r.swapDateRange}

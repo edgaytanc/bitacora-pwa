@@ -150,7 +150,7 @@ def save_service_log_pdf(service_log: ServiceLog, pdf_bytes: bytes) -> str:
     rel_dir = Path(
         f"orgs/{service_log.organization_id}/logs/{service_log.id}/reports"
     )
-    filename = f"bitacora_{service_log.correlative:04d}.pdf"
+    filename = f"trazix_acta_{service_log.correlative:04d}.pdf"
     abs_dir = Path(settings.MEDIA_ROOT) / rel_dir
     abs_dir.mkdir(parents=True, exist_ok=True)
     abs_path = abs_dir / filename
@@ -211,7 +211,7 @@ def _send_email_with_pdf(
         to=[recipient_email],
     )
     email.attach(
-        f"bitacora_{service_log.correlative:04d}.pdf",
+        f"trazix_acta_{service_log.correlative:04d}.pdf",
         pdf_bytes,
         "application/pdf",
     )

@@ -33,13 +33,13 @@ export function UsersKpiStrip({
   return (
     <section
       aria-label="Resumen de usuarios"
-      className="panels grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+      className="panels grid-cols-2 sm:grid-cols-4 lg:grid-cols-5"
     >
       <button
         type="button"
         aria-pressed={isAllActive}
         onClick={onSelectAll}
-        className={`${baseButtonClasses} ${isAllActive ? activeButtonClasses : ''}`}
+        className={`col-span-2 sm:col-span-4 lg:col-span-1 ${baseButtonClasses} ${isAllActive ? activeButtonClasses : ''}`}
       >
         <p className="text-xs font-medium text-muted">Total usuarios</p>
         <p className="measured mt-1.5 text-2xl font-medium text-ink">

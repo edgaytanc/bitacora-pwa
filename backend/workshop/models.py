@@ -49,9 +49,9 @@ def workshop_photo_upload_to(instance, filename):
 class WorkshopOrder(models.Model):
     class Status(models.TextChoices):
         NEW = "NEW", "Nuevo"
-        IN_PROGRESS = "IN_PROGRESS", "En proceso"
-        PENDING_APPROVAL = "PENDING_APPROVAL", "Pendiente de aprobación"
-        READY_FOR_DELIVERY = "READY_FOR_DELIVERY", "Listo para entrega"
+        IN_PROGRESS = "IN_PROGRESS", "En progreso"
+        PENDING_APPROVAL = "PENDING_APPROVAL", "Pendiente confirmación"
+        READY_FOR_DELIVERY = "READY_FOR_DELIVERY", "Lista para entrega"
         DELIVERED = "DELIVERED", "Entregado"
         CANCELLED = "CANCELLED", "Cancelado"
 

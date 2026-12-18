@@ -472,7 +472,7 @@ export function AssignmentFormModal({
       onClick={() => {
         requestCloseModal();
       }}
-      className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-3 backdrop-blur-[1px] sm:p-4"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/50 p-3 backdrop-blur-[1px] sm:p-4"
     >
       {/* Contenedor flex vertical con cabecera fija, cuerpo scrollable y footer fijo (A-06) */}
       <div

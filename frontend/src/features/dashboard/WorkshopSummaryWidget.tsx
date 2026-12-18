@@ -81,8 +81,22 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
   const activeTotalFormatted = summary
     ? formatQuetzales(summary.active_total_amount)
     : formatQuetzales(0);
+  const buildWorkshopLink = (params?: Record<string, string>) => {
+    const search = new URLSearchParams();
+    if (!isAdmin && userId) {
+      search.set('technician', userId);
+    }
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        search.set(k, v);
+      }
+    }
+    const qs = search.toString();
+    return qs ? `/workshop?${qs}` : '/workshop';
+  };
+
   const activeBreakdownTitle = summary
-    ? `${summary.new_count} nuevas · ${summary.in_progress_count} en proceso · ${summary.pending_approval_count} pendientes de aprobación · ${summary.ready_for_delivery_count} listas para entrega`
+    ? `${summary.new_count} nuevas · ${summary.in_progress_count} en progreso · ${summary.pending_approval_count} pendientes confirmación · ${summary.ready_for_delivery_count} listas para entrega`
     : undefined;
 
   return (
@@ -108,13 +122,13 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
               )}
             </div>
             <p className="truncate text-xs text-muted">
-              {isAdmin ? 'Resumen de órdenes activas' : 'Tus órdenes asignadas'}
+              {isAdmin ? 'Resumen de órdenes activas de la organización' : 'Mis órdenes asignadas'}
             </p>
           </div>
         </div>
 
         <Link
-          to="/workshop"
+          to={buildWorkshopLink()}
           className="btn-secondary min-h-[44px] shrink-0 px-3 py-1.5 text-xs lg:min-h-[34px]"
         >
           <span>Ir al Taller</span>
@@ -170,7 +184,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
           <div className="group relative min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 sm:px-4 sm:py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <Link
-                to="/workshop"
+                to={buildWorkshopLink()}
                 className="flex items-center gap-1 text-xs font-medium text-muted transition-colors duration-micro after:absolute after:inset-0 group-hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
               >
                 <span className="truncate">Activas</span>
@@ -181,7 +195,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
               </Link>
               {summary.urgent_active_count > 0 && (
                 <Link
-                  to="/workshop?urgent=1"
+                  to={buildWorkshopLink({ urgent: '1' })}
                   aria-label={`Ver ${summary.urgent_active_count} ${
                     summary.urgent_active_count === 1 ? 'orden urgente' : 'órdenes urgentes'
                   } en taller`}
@@ -230,7 +244,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
 
           {/* 2. Listas para entrega -> /workshop?status=READY_FOR_DELIVERY */}
           <Link
-            to="/workshop?status=READY_FOR_DELIVERY"
+            to={buildWorkshopLink({ status: 'READY_FOR_DELIVERY' })}
             className="group block min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4 sm:py-3.5"
           >
             <div className="flex items-center justify-between gap-1.5">
@@ -258,7 +272,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
 
           {/* 3. Entregadas (mes) -> /workshop?status=DELIVERED */}
           <Link
-            to="/workshop?status=DELIVERED"
+            to={buildWorkshopLink({ status: 'DELIVERED' })}
             className="group block min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4 sm:py-3.5"
           >
             <div className="flex items-center justify-between gap-1.5">
@@ -282,7 +296,7 @@ export function WorkshopSummaryWidget({ isAdmin, isOnline }: WorkshopSummaryWidg
 
           {/* 4. Facturación taller (mes) -> /workshop?status=DELIVERED */}
           <Link
-            to="/workshop?status=DELIVERED"
+            to={buildWorkshopLink({ status: 'DELIVERED' })}
             className="group block min-w-0 bg-paper-2 p-3.5 transition-colors duration-micro hover:bg-paper-3/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus sm:px-4 sm:py-3.5"
           >
             <div className="flex items-center justify-between gap-1.5">
