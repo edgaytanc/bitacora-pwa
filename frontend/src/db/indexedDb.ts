@@ -261,6 +261,74 @@ export async function deleteServiceLogDraft(key: string): Promise<void> {
   await db.serviceLogDrafts.delete(key);
 }
 
+export async function clearMediaCache(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window && window.caches) {
+      await window.caches.delete('media-cache');
+    }
+  } catch {
+    // Ignorar errores en entornos sin Cache Storage
+  }
+}
+
+export async function clearFieldOfflineData(options?: {
+  keepOwnPendingUserId?: string | null;
+}): Promise<void> {
+  const keepUserId = options?.keepOwnPendingUserId ?? null;
+  await db.transaction(
+    'rw',
+    db.serviceLogs,
+    db.servicePhotos,
+    db.serviceAssignments,
+    db.serviceLogDrafts,
+    async () => {
+      if (!keepUserId) {
+        await db.servicePhotos.clear();
+        await db.serviceLogs.clear();
+        await db.serviceAssignments.clear();
+        await db.serviceLogDrafts.clear();
+        return;
+      }
+
+      const allLogs = await db.serviceLogs.toArray();
+      const keptLogIds = new Set<string>();
+      const logsToDelete: string[] = [];
+      for (const log of allLogs) {
+        const isOwnPending =
+          log.syncStatus !== 'SYNCED' &&
+          (!log.technicianId || log.technicianId === keepUserId);
+        if (isOwnPending) {
+          keptLogIds.add(log.id);
+        } else {
+          logsToDelete.push(log.id);
+        }
+      }
+      if (logsToDelete.length > 0) {
+        await db.serviceLogs.bulkDelete(logsToDelete);
+      }
+
+      const allPhotos = await db.servicePhotos.toArray();
+      const photosToDelete = allPhotos
+        .filter((photo) => !keptLogIds.has(photo.serviceLogId))
+        .map((photo) => photo.id);
+      if (photosToDelete.length > 0) {
+        await db.servicePhotos.bulkDelete(photosToDelete);
+      }
+
+      const allAssignments = await db.serviceAssignments.toArray();
+      const assignmentsToDelete = allAssignments
+        .filter(
+          (item) => !(item.syncStatus !== 'SYNCED' && item.technicianId === keepUserId)
+        )
+        .map((item) => item.id);
+      if (assignmentsToDelete.length > 0) {
+        await db.serviceAssignments.bulkDelete(assignmentsToDelete);
+      }
+    }
+  );
+  await clearMediaCache();
+}
+
 export async function clearOfflineData(): Promise<void> {
   await db.transaction(
     'rw',
@@ -277,4 +345,5 @@ export async function clearOfflineData(): Promise<void> {
       await db.serviceLogDrafts.clear();
     }
   );
+  await clearMediaCache();
 }

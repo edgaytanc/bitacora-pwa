@@ -361,7 +361,7 @@ export function UserFormModal({
       aria-modal="true"
       aria-labelledby="user-modal-title"
       onClick={requestClose}
-      className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-modal flex items-end justify-center bg-scrim/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
       <div
         ref={modalCardRef}
@@ -544,7 +544,11 @@ export function UserFormModal({
                 placeholder="Ej. tecnico_norte"
                 aria-invalid={Boolean(fieldErrors.username)}
                 aria-describedby={
-                  fieldErrors.username ? 'user-username-error' : 'user-username-hint'
+                  fieldErrors.username
+                    ? 'user-username-error'
+                    : !isEdit
+                      ? 'user-username-hint'
+                      : undefined
                 }
                 className={`field-input measured ${fieldErrors.username ? 'border-bad' : ''}`}
               />
@@ -576,6 +580,7 @@ export function UserFormModal({
                 className="field-input"
               >
                 <option value="TECHNICIAN">Técnico</option>
+                <option value="RECEPTION">Recepción</option>
                 <option value="ADMIN">Administrador</option>
               </select>
               {isSelf && (
@@ -673,7 +678,13 @@ export function UserFormModal({
                 onChange={(e) => setIsActive(e.target.checked)}
                 className="h-4 w-4 rounded border-rule-2 accent-accent"
               />
-              <span>Cuenta activa (puede iniciar sesión y recibir asignaciones)</span>
+              <span>
+                {role === 'RECEPTION'
+                  ? 'Cuenta activa (puede iniciar sesión y gestionar recepción de taller y clientes)'
+                  : role === 'ADMIN'
+                    ? 'Cuenta activa (puede iniciar sesión, administrar la organización y operar en campo y taller)'
+                    : 'Cuenta activa (puede iniciar sesión, recibir asignaciones y operar en taller)'}
+              </span>
             </label>
           )}
         </form>

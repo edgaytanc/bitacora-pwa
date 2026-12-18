@@ -1,15 +1,107 @@
 import base64
+import io
+import os
 import uuid
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.base import ContentFile
+from PIL import Image, UnidentifiedImageError
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
+from core.security import validate_safe_webhook_url
+
 from .models import Client, Organization, ServiceAssignment, ServiceLog, ServicePhoto, User
-from .permissions import is_org_admin
+from .permissions import is_org_admin, is_org_reception
+
+MAX_ORG_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_ORG_LOGO_DIMENSION = 4096
+ALLOWED_ORG_LOGO_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+ALLOWED_ORG_LOGO_RASTER_FORMATS = {"PNG", "JPEG", "WEBP"}
 
 
-class OrganizationSerializer(serializers.ModelSerializer):
+class OrganizationLogoField(serializers.FileField):
+    """
+    Campo de logotipo de organización que acepta únicamente imágenes raster seguras
+    (PNG, JPG/JPEG, WEBP), valida tamaño y dimensiones, re-codifica con Pillow para
+    eliminar metadatos/payloads ocultos, y permite limpiar el logo con null o "".
+    """
+
+    def to_internal_value(self, data):
+        if data in (None, ""):
+            return None
+
+        file_obj = super().to_internal_value(data)
+
+        if getattr(file_obj, "size", 0) > MAX_ORG_LOGO_BYTES:
+            raise serializers.ValidationError(
+                "El logotipo supera el tamaño máximo permitido de 2 MB."
+            )
+
+        ext = os.path.splitext(getattr(file_obj, "name", "") or "")[1].lower()
+        if ext not in ALLOWED_ORG_LOGO_EXTENSIONS:
+            raise serializers.ValidationError(
+                "Formato de logotipo no compatible. Usa PNG, JPG o WEBP."
+            )
+
+        try:
+            file_obj.seek(0)
+            with Image.open(file_obj) as img:
+                img_format = (img.format or "").upper()
+                img.verify()
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            raise serializers.ValidationError(
+                "El archivo seleccionado no es una imagen válida."
+            ) from exc
+
+        if img_format not in ALLOWED_ORG_LOGO_RASTER_FORMATS:
+            raise serializers.ValidationError(
+                "Formato de imagen no compatible. Usa PNG, JPG o WEBP."
+            )
+
+        try:
+            file_obj.seek(0)
+            with Image.open(file_obj) as img:
+                width, height = img.size
+                if width > MAX_ORG_LOGO_DIMENSION or height > MAX_ORG_LOGO_DIMENSION:
+                    raise serializers.ValidationError(
+                        f"Las dimensiones del logotipo exceden el máximo permitido ({MAX_ORG_LOGO_DIMENSION}x{MAX_ORG_LOGO_DIMENSION}px)."
+                    )
+                img.load()
+                output = io.BytesIO()
+                if img_format == "JPEG":
+                    clean_img = img.convert("RGB")
+                    clean_img.save(output, format="JPEG", quality=90, optimize=True)
+                    target_ext = ".jpg"
+                elif img_format == "WEBP":
+                    target_mode = "RGBA" if "A" in img.getbands() else "RGB"
+                    clean_img = img.convert(target_mode)
+                    clean_img.save(output, format="WEBP", quality=90)
+                    target_ext = ".webp"
+                else:
+                    target_mode = "RGBA" if ("A" in img.getbands() or "transparency" in img.info) else "RGB"
+                    clean_img = img.convert(target_mode)
+                    clean_img.save(output, format="PNG", optimize=True)
+                    target_ext = ".png"
+        except serializers.ValidationError:
+            raise
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            raise serializers.ValidationError(
+                "No se pudo procesar el archivo de imagen seleccionado."
+            ) from exc
+
+        encoded_bytes = output.getvalue()
+        if len(encoded_bytes) > MAX_ORG_LOGO_BYTES:
+            raise serializers.ValidationError(
+                "El logotipo supera el tamaño máximo permitido de 2 MB."
+            )
+        return ContentFile(encoded_bytes, name=f"logo_{uuid.uuid4()}{target_ext}")
+
+
+class OrganizationPublicSerializer(serializers.ModelSerializer):
+    """Representación pública de la organización (sin webhook_url) para /auth/me/ y roles no-admin."""
+
     class Meta:
         model = Organization
         fields = [
@@ -20,14 +112,92 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "email",
             "address",
             "logo",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class OrganizationSerializer(serializers.ModelSerializer):
+    logo = OrganizationLogoField(required=False, allow_null=True)
+    remove_logo = serializers.BooleanField(
+        required=False, default=False, write_only=True
+    )
+
+    class Meta:
+        model = Organization
+        fields = [
+            "id",
+            "name",
+            "tax_id",
+            "phone",
+            "email",
+            "address",
+            "logo",
+            "remove_logo",
             "webhook_url",
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
 
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        request = self.context.get("request")
+        if not request or not is_org_admin(request.user):
+            ret.pop("webhook_url", None)
+        return ret
+
+    def validate_name(self, value):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            raise serializers.ValidationError("El nombre de la empresa es obligatorio.")
+        return cleaned
+
+    def validate_tax_id(self, value):
+        return (value or "").strip()
+
+    def validate_phone(self, value):
+        return (value or "").strip()
+
+    def validate_email(self, value):
+        return (value or "").strip()
+
+    def validate_address(self, value):
+        return (value or "").strip()
+
+    def validate_webhook_url(self, value):
+        try:
+            return validate_safe_webhook_url(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def update(self, instance, validated_data):
+        remove_logo = validated_data.pop("remove_logo", False)
+        logo_provided = "logo" in validated_data
+        new_logo = validated_data.get("logo")
+
+        old_logo_name = instance.logo.name if instance.logo else None
+        old_logo_storage = instance.logo.storage if instance.logo else None
+
+        if remove_logo and not new_logo:
+            validated_data["logo"] = None
+            logo_provided = True
+
+        updated = super().update(instance, validated_data)
+
+        if logo_provided and old_logo_name:
+            current_logo_name = updated.logo.name if updated.logo else None
+            if old_logo_name != current_logo_name:
+                try:
+                    if old_logo_storage and old_logo_storage.exists(old_logo_name):
+                        old_logo_storage.delete(old_logo_name)
+                except OSError:
+                    pass
+
+        return updated
+
 
 class UserMeSerializer(serializers.ModelSerializer):
-    organization = OrganizationSerializer(read_only=True)
+    organization = OrganizationPublicSerializer(read_only=True)
 
     class Meta:
         model = User
@@ -38,6 +208,7 @@ class UserMeSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "role",
+            "is_superuser",
             "organization",
         ]
         read_only_fields = fields
@@ -101,6 +272,21 @@ class OrganizationUserCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Ya existe un usuario con ese username.")
         return cleaned
 
+    def validate(self, attrs):
+        password = attrs.get("password")
+        if password is not None:
+            candidate_user = User(
+                username=attrs.get("username", ""),
+                email=attrs.get("email", ""),
+                first_name=attrs.get("first_name", ""),
+                last_name=attrs.get("last_name", ""),
+            )
+            try:
+                validate_password(password, user=candidate_user)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({"password": list(exc.messages)}) from exc
+        return attrs
+
     def create(self, validated_data):
         password = validated_data.pop("password")
         request = self.context.get("request")
@@ -156,6 +342,14 @@ class OrganizationUserUpdateSerializer(serializers.ModelSerializer):
 class UserResetPasswordSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8, max_length=128)
 
+    def validate_password(self, value):
+        target_user = self.context.get("target_user")
+        try:
+            validate_password(value, user=target_user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages)) from exc
+        return value
+
 
 class ClientSerializer(serializers.ModelSerializer):
     class Meta:
@@ -178,6 +372,22 @@ class ClientSerializer(serializers.ModelSerializer):
         if not cleaned:
             raise serializers.ValidationError("El nombre del cliente es obligatorio.")
         return cleaned
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        if request and is_org_reception(request.user) and "is_active" in attrs:
+            if self.instance is None and attrs["is_active"] is False:
+                raise PermissionDenied(
+                    "Solo los administradores pueden crear clientes desactivados."
+                )
+            if (
+                self.instance is not None
+                and attrs["is_active"] != self.instance.is_active
+            ):
+                raise PermissionDenied(
+                    "Solo los administradores pueden activar o desactivar clientes."
+                )
+        return attrs
 
 
 class ServicePhotoSerializer(serializers.ModelSerializer):
@@ -391,6 +601,12 @@ class ServiceAssignmentSerializer(serializers.ModelSerializer):
         ):
             raise serializers.ValidationError(
                 "No se puede asignar un servicio a un usuario inactivo."
+            )
+        if technician.role == User.Role.RECEPTION and (
+            self.instance is None or self.instance.technician_id != technician.id
+        ):
+            raise serializers.ValidationError(
+                "No se puede asignar un servicio en campo a un usuario con rol Recepción."
             )
         return technician
 

@@ -2,6 +2,7 @@ import { RotateCcw, Search, X } from 'lucide-react';
 import type { ClientStatusFilter, ClientsCounts } from './useClientsManagement';
 
 interface ClientsFiltersBarProps {
+  isAdmin: boolean;
   search: string;
   onSearchChange: (value: string) => void;
   statusFilter: ClientStatusFilter;
@@ -13,6 +14,7 @@ interface ClientsFiltersBarProps {
 }
 
 export function ClientsFiltersBar({
+  isAdmin,
   search,
   onSearchChange,
   statusFilter,
@@ -33,54 +35,64 @@ export function ClientsFiltersBar({
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label="Buscar clientes por nombre, contacto, correo, teléfono o dirección"
             placeholder="Buscar por nombre, contacto, correo, teléfono o dirección…"
-            className="field-input pl-9 pr-12 sm:pr-10"
+            className="field-input pl-9 pr-12 lg:pr-10"
           />
           {search && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Limpiar búsqueda"
-              className="absolute right-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:text-ink sm:h-9 sm:w-9"
+              className="absolute right-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:text-ink lg:h-9 lg:w-9"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: 'ALL', label: 'Todos', count: counts.total },
-              { id: 'ACTIVE', label: 'Activos', count: counts.active },
-              { id: 'INACTIVE', label: 'Inactivos', count: counts.inactive },
-            ] as const
-          ).map((tab) => {
-            const active = statusFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onStatusFilterChange(tab.id)}
-                aria-pressed={active}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-pill border px-3 py-1.5 text-xs font-medium transition-colors duration-micro sm:min-h-[36px] ${
-                  active
-                    ? 'border-accent bg-accent text-accent-ink'
-                    : 'border-rule bg-paper-3 text-ink-2 hover:border-rule-2 hover:text-ink'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span className="measured text-xs opacity-80">{tab.count}</span>
-              </button>
-            );
-          })}
-        </div>
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: 'Todos', count: counts.total },
+                { id: 'ACTIVE', label: 'Activos', count: counts.active },
+                { id: 'INACTIVE', label: 'Inactivos', count: counts.inactive },
+              ] as const
+            ).map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onStatusFilterChange(tab.id)}
+                  aria-pressed={active}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-pill border px-3 py-1.5 text-xs font-medium transition-colors duration-micro lg:min-h-[36px] ${
+                    active
+                      ? 'border-accent bg-accent text-accent-ink'
+                      : 'border-rule bg-paper-3 text-ink-2 hover:border-rule-2 hover:text-ink'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className="measured text-xs">{tab.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5 text-xs text-muted">
         <p>
           Mostrando <span className="measured font-medium text-ink">{filteredCount}</span> de{' '}
-          <span className="measured font-medium text-ink">{counts.total}</span>{' '}
-          {counts.total === 1 ? 'cliente' : 'clientes'}
+          <span className="measured font-medium text-ink">
+            {isAdmin ? counts.total : counts.active}
+          </span>{' '}
+          {isAdmin
+            ? counts.total === 1
+              ? 'cliente'
+              : 'clientes'
+            : counts.active === 1
+              ? 'cliente activo'
+              : 'clientes activos'}
         </p>
 
         {hasActiveFilters && (

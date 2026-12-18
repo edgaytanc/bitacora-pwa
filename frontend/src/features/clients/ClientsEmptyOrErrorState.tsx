@@ -2,6 +2,7 @@ import { AlertTriangle, Building2, CloudOff, Plus, RefreshCw, RotateCcw } from '
 import type { ClientStatusFilter } from './useClientsManagement';
 
 interface ClientsEmptyOrErrorStateProps {
+  isAdmin: boolean;
   loadError: string | null;
   isOnline: boolean;
   totalClients: number;
@@ -14,6 +15,7 @@ interface ClientsEmptyOrErrorStateProps {
 }
 
 export function ClientsEmptyOrErrorState({
+  isAdmin,
   loadError,
   isOnline,
   totalClients,
@@ -82,7 +84,7 @@ export function ClientsEmptyOrErrorState({
           No hay clientes registrados
         </h2>
         <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted">
-          Crea tu primer cliente para que los técnicos puedan registrar bitácoras y asignaciones en
+          Crea tu primer cliente para registrar órdenes de taller, bitácoras y asignaciones en
           campo.
         </p>
         {isOnline && (
@@ -104,8 +106,8 @@ export function ClientsEmptyOrErrorState({
   // 4. Vacío por filtros activos
   const filterSummaryParts: string[] = [];
   if (search.trim()) filterSummaryParts.push(`búsqueda "${search.trim()}"`);
-  if (statusFilter === 'ACTIVE') filterSummaryParts.push('estado Activos');
-  if (statusFilter === 'INACTIVE') filterSummaryParts.push('estado Inactivos');
+  if (isAdmin && statusFilter === 'ACTIVE') filterSummaryParts.push('estado Activos');
+  if (isAdmin && statusFilter === 'INACTIVE') filterSummaryParts.push('estado Inactivos');
 
   return (
     <div className="surface-card border-dashed px-6 py-12 text-center">
@@ -118,7 +120,9 @@ export function ClientsEmptyOrErrorState({
       <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted">
         {filterSummaryParts.length > 0
           ? `No se encontraron coincidencias para ${filterSummaryParts.join(' · ')}.`
-          : 'Prueba con otro término de búsqueda o cambia el filtro de estado.'}
+          : isAdmin
+            ? 'Prueba con otro término de búsqueda o cambia el filtro de estado.'
+            : 'Prueba con otro término de búsqueda.'}
       </p>
       {hasActiveFilters && (
         <div className="mt-4">

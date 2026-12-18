@@ -1,6 +1,8 @@
 import csv
+from datetime import datetime, time, timedelta
 import io
 import uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db.models import Count, Max, Q
 from django.http import HttpResponse
@@ -12,8 +14,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from logs.models import Client, ServiceLog
-from logs.permissions import HasOrganization, IsOrganizationAdmin, is_org_admin
+from logs.models import Client, ServiceLog, User
+from logs.permissions import (
+    HasOrganization,
+    IsAdminOrOwnerTechnician,
+    IsOrganizationAdmin,
+    is_org_admin,
+)
 
 from .tasks import (
     process_closed_service_log,
@@ -39,13 +46,38 @@ def _parse_optional_uuid(raw_value: str | None) -> uuid.UUID | None:
         return None
 
 
-def _format_local_dt(dt) -> str:
+def _resolve_report_timezone(raw_tz: str | None):
+    tz_name = (raw_tz or "").strip()
+    if tz_name:
+        try:
+            return ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return timezone.get_current_timezone()
+
+
+def _format_local_dt(dt, tz=None) -> str:
     if not dt:
         return "—"
-    return timezone.localtime(dt).strftime("%d/%m/%Y %H:%M")
+    return timezone.localtime(dt, tz).strftime("%d/%m/%Y %H:%M")
 
 
-def _build_executive_report_payload(organization, qs, applied_filters: dict) -> dict:
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value) -> str:
+    """Neutraliza CSV Injection anteponiendo comilla simple a prefijos de fórmula."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text and text.startswith(_CSV_FORMULA_PREFIXES):
+        return f"'{text}"
+    return text
+
+
+def _build_executive_report_payload(
+    organization, qs, applied_filters: dict, report_tz=None
+) -> dict:
     closed_q = Q(status__in=[ServiceLog.Status.SIGNED, ServiceLog.Status.CLOSED])
     open_q = Q(status__in=[ServiceLog.Status.DRAFT, ServiceLog.Status.SYNCED])
 
@@ -109,7 +141,7 @@ def _build_executive_report_payload(organization, qs, applied_filters: dict) -> 
                     round((t_closed / t_total) * 100, 1) if t_total > 0 else 0.0
                 ),
                 "last_activity": last_act.isoformat() if last_act else None,
-                "last_activity_display": _format_local_dt(last_act),
+                "last_activity_display": _format_local_dt(last_act, report_tz),
             }
         )
 
@@ -137,7 +169,7 @@ def _build_executive_report_payload(organization, qs, applied_filters: dict) -> 
                 "closed_or_signed": row["closed_or_signed"] or 0,
                 "open_or_pending": row["open_or_pending"] or 0,
                 "last_activity": last_act.isoformat() if last_act else None,
-                "last_activity_display": _format_local_dt(last_act),
+                "last_activity_display": _format_local_dt(last_act, report_tz),
             }
         )
 
@@ -214,27 +246,54 @@ def _build_executive_report_payload(organization, qs, applied_filters: dict) -> 
     }
 
 
-def _build_filters_summary_text(applied_filters: dict) -> str:
+def _build_filters_summary_text(applied_filters: dict, organization=None) -> str:
     parts = []
+    status_labels = {val: str(lbl) for val, lbl in ServiceLog.Status.choices}
+    service_type_labels = {val: str(lbl) for val, lbl in ServiceLog.ServiceType.choices}
+
     if applied_filters.get("date_from"):
         parts.append(f"Desde: {applied_filters['date_from']}")
     if applied_filters.get("date_to"):
         parts.append(f"Hasta: {applied_filters['date_to']}")
     if applied_filters.get("status"):
-        parts.append(f"Estado: {applied_filters['status']}")
+        raw_status = applied_filters["status"]
+        parts.append(f"Estado: {status_labels.get(raw_status, raw_status)}")
     if applied_filters.get("service_type"):
-        parts.append(f"Servicio: {applied_filters['service_type']}")
+        raw_type = applied_filters["service_type"]
+        parts.append(f"Servicio: {service_type_labels.get(raw_type, raw_type)}")
     if applied_filters.get("technician"):
-        parts.append("Técnico específico")
+        tech_label = "Técnico específico"
+        if organization is not None:
+            tech = (
+                User.objects.filter(
+                    organization=organization, pk=applied_filters["technician"]
+                )
+                .only("first_name", "last_name", "username")
+                .first()
+            )
+            if tech is not None:
+                tech_label = tech.get_full_name() or tech.username
+        parts.append(f"Técnico: {tech_label}")
     if applied_filters.get("client"):
-        parts.append("Cliente específico")
-    return " · ".join(parts) if parts else "Todos los registros de la organización"
+        client_label = "Cliente específico"
+        if organization is not None:
+            client = (
+                Client.objects.filter(
+                    organization=organization, pk=applied_filters["client"]
+                )
+                .only("name")
+                .first()
+            )
+            if client is not None:
+                client_label = client.name
+        parts.append(f"Cliente: {client_label}")
+    return " · ".join(parts) if parts else "Todas las bitácoras de servicio en sitio"
 
 
 class ServiceLogPDFView(APIView):
     """Genera y descarga/visualiza el PDF de una bitácora respetando organización y rol/propiedad."""
 
-    permission_classes = [IsAuthenticated, HasOrganization]
+    permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrOwnerTechnician]
 
     def get(self, request, pk):
         service_log = get_object_or_404(
@@ -251,7 +310,7 @@ class ServiceLogPDFView(APIView):
             if request.query_params.get("download") in ("1", "true", "yes")
             else "inline"
         )
-        filename = f"bitacora_{service_log.correlative:04d}.pdf"
+        filename = f"trazix_acta_{service_log.correlative:04d}.pdf"
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
         return response
@@ -260,7 +319,7 @@ class ServiceLogPDFView(APIView):
 class ServiceLogNotifyView(APIView):
     """Encola el procesamiento asíncrono de cierre (PDF, correo y webhook) vía Celery."""
 
-    permission_classes = [IsAuthenticated, HasOrganization]
+    permission_classes = [IsAuthenticated, HasOrganization, IsAdminOrOwnerTechnician]
 
     def post(self, request, pk):
         service_log = get_object_or_404(
@@ -293,15 +352,55 @@ class ExecutiveReportView(APIView):
             "client", "technician", "organization"
         )
 
-        date_from_raw = request.query_params.get("date_from") or ""
-        date_to_raw = request.query_params.get("date_to") or ""
-        date_from = parse_date(date_from_raw)
-        date_to = parse_date(date_to_raw)
+        report_tz = _resolve_report_timezone(request.query_params.get("tz"))
+        date_from_raw = (request.query_params.get("date_from") or "").strip()
+        date_to_raw = (request.query_params.get("date_to") or "").strip()
 
+        def _safe_parse_date(raw: str):
+            if not raw:
+                return None
+            try:
+                return parse_date(raw)
+            except ValueError:
+                return None
+
+        date_from = _safe_parse_date(date_from_raw)
+        date_to = _safe_parse_date(date_to_raw)
+
+        validation_errors: dict[str, list[str]] = {}
+        if date_from_raw and date_from is None:
+            validation_errors["date_from"] = [
+                "Formato de fecha inválido. Usa YYYY-MM-DD."
+            ]
+        if date_to_raw and date_to is None:
+            validation_errors["date_to"] = [
+                "Formato de fecha inválido. Usa YYYY-MM-DD."
+            ]
+        if date_from and date_to and date_from > date_to:
+            validation_errors["date_range"] = [
+                "La fecha 'date_from' no puede ser posterior a 'date_to'."
+            ]
+
+        export_format = (
+            request.query_params.get("export") or "json"
+        ).strip().lower()
+        if export_format not in ("json", "csv", "pdf"):
+            validation_errors["export"] = [
+                "Formato de exportación inválido. Valores permitidos: json, csv, pdf."
+            ]
+
+        if validation_errors:
+            return Response(validation_errors, status=status.HTTP_400_BAD_REQUEST)
+
+        # Rango datetime timezone-aware sargable para aprovechar índice ["organization", "-started_at"] (MED-15)
         if date_from:
-            qs = qs.filter(started_at__date__gte=date_from)
+            start_dt = datetime.combine(date_from, time.min, tzinfo=report_tz)
+            qs = qs.filter(started_at__gte=start_dt)
         if date_to:
-            qs = qs.filter(started_at__date__lte=date_to)
+            next_day_dt = datetime.combine(
+                date_to + timedelta(days=1), time.min, tzinfo=report_tz
+            )
+            qs = qs.filter(started_at__lt=next_day_dt)
 
         technician_uuid = _parse_optional_uuid(request.query_params.get("technician"))
         if technician_uuid:
@@ -334,11 +433,10 @@ class ExecutiveReportView(APIView):
             "service_type": service_type_param or None,
         }
 
-        report_data = _build_executive_report_payload(organization, qs, applied_filters)
-        export_format = (
-            request.query_params.get("export") or "json"
-        ).strip().lower()
-        today_stamp = timezone.localtime(timezone.now()).strftime("%Y%m%d")
+        report_data = _build_executive_report_payload(
+            organization, qs, applied_filters, report_tz=report_tz
+        )
+        today_stamp = timezone.localtime(timezone.now(), report_tz).strftime("%Y%m%d")
 
         if export_format == "csv":
             buffer = io.StringIO()
@@ -364,15 +462,15 @@ class ExecutiveReportView(APIView):
                 writer.writerow(
                     [
                         f"#{log.correlative:04d}",
-                        _format_local_dt(log.started_at),
-                        _format_local_dt(log.finished_at),
-                        log.client.name,
-                        tech_name,
-                        log.get_service_type_display(),
-                        log.get_status_display(),
-                        log.signed_by_name or "",
-                        log.findings,
-                        log.work_done,
+                        _format_local_dt(log.started_at, report_tz),
+                        _format_local_dt(log.finished_at, report_tz),
+                        _sanitize_csv_cell(log.client.name),
+                        _sanitize_csv_cell(tech_name),
+                        _sanitize_csv_cell(log.get_service_type_display()),
+                        _sanitize_csv_cell(log.get_status_display()),
+                        _sanitize_csv_cell(log.signed_by_name or ""),
+                        _sanitize_csv_cell(log.findings),
+                        _sanitize_csv_cell(log.work_done),
                     ]
                 )
 
@@ -380,13 +478,13 @@ class ExecutiveReportView(APIView):
                 buffer.getvalue(), content_type="text/csv; charset=utf-8"
             )
             response["Content-Disposition"] = (
-                f'attachment; filename="reporte_ejecutivo_{today_stamp}.csv"'
+                f'attachment; filename="trazix_reporte_ejecutivo_{today_stamp}.csv"'
             )
             return response
 
         if export_format == "pdf":
             logs_list = list(qs.order_by("-started_at", "-correlative")[:200])
-            filters_summary = _build_filters_summary_text(applied_filters)
+            filters_summary = _build_filters_summary_text(applied_filters, organization)
             pdf_bytes = render_executive_report_pdf(
                 organization=organization,
                 report_data=report_data,
@@ -396,7 +494,7 @@ class ExecutiveReportView(APIView):
             )
             response = HttpResponse(pdf_bytes, content_type="application/pdf")
             response["Content-Disposition"] = (
-                f'attachment; filename="reporte_ejecutivo_{today_stamp}.pdf"'
+                f'attachment; filename="trazix_reporte_ejecutivo_{today_stamp}.pdf"'
             )
             return response
 

@@ -1,5 +1,4 @@
 import { AlertTriangle, ArrowLeftRight, Calendar, Filter } from 'lucide-react';
-import type { LocalClient } from '../../db/indexedDb';
 import {
   LOG_STATUS_LABELS,
   SERVICE_TYPE_LABELS,
@@ -8,7 +7,7 @@ import {
   type ServiceType,
 } from '../../types';
 import { REPORT_LOG_STATUSES, REPORT_SERVICE_TYPES } from './offlineReportAggregator';
-import type { DatePresetId, DatePresetOption, TechnicianOption } from './types';
+import type { ClientOption, DatePresetId, DatePresetOption, TechnicianOption } from './types';
 
 interface ReportsFiltersBarProps {
   filters: ExecutiveReportFilters;
@@ -19,7 +18,7 @@ interface ReportsFiltersBarProps {
   activePreset: DatePresetId | null;
   technicianOptions: TechnicianOption[];
   techniciansError: string | null;
-  localClients: LocalClient[];
+  clientOptions: ClientOption[];
   onFilterChange: <K extends keyof ExecutiveReportFilters>(
     key: K,
     value: ExecutiveReportFilters[K]
@@ -40,7 +39,7 @@ export function ReportsFiltersBar({
   activePreset,
   technicianOptions,
   techniciansError,
-  localClients,
+  clientOptions,
   onFilterChange,
   onApplyDatePreset,
   onSwapDateRange,
@@ -176,10 +175,9 @@ export function ReportsFiltersBar({
             className="field-input text-base sm:text-xs"
           >
             <option value="">Todos los clientes</option>
-            {localClients.map((c) => (
+            {clientOptions.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
-                {c.isActive === false ? ' (Inactivo)' : ''}
+                {c.label}
               </option>
             ))}
           </select>

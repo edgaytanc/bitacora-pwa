@@ -53,8 +53,8 @@ export function ReportsHeader({
             </span>
           </div>
           <p className="mt-1 text-sm text-muted">
-            Indicadores de desempeño operativo de{' '}
-            <span className="text-ink-2">{organizationName}</span>
+            Indicadores de <span className="font-medium text-ink-2">Servicio en Sitio (Bitácoras)</span>{' '}
+            de <span className="text-ink-2">{organizationName}</span> · No incluye Taller Interno.
           </p>
         </div>
 

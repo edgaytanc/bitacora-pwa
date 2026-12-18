@@ -14,6 +14,7 @@ import {
   fetchAllClients,
   fetchServiceLogs,
   isAbortError,
+  patchServiceLogStatus,
   updateAssignmentStatus,
   uploadServicePhoto,
   uploadServiceSignature,
@@ -67,7 +68,15 @@ const DEFAULT_QUEUE_COUNTS = {
   errorAssignmentsCount: 0,
 };
 
-export function useSyncQueue(enabled: boolean): SyncQueueState {
+export interface UseSyncQueueOptions {
+  clientsOnly?: boolean;
+}
+
+export function useSyncQueue(
+  enabled: boolean,
+  options?: UseSyncQueueOptions
+): SyncQueueState {
+  const clientsOnly = Boolean(options?.clientsOnly);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -324,6 +333,26 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
     });
 
     try {
+      // Consultar fotografías locales pendientes antes del upsert para no cerrar antes de subir media (HIGH-14)
+      const localPhotos = await db.servicePhotos
+        .where('serviceLogId')
+        .equals(log.id)
+        .sortBy('createdAt');
+      const hasPendingPhotos = localPhotos.some((p) => !p.uploaded);
+      const hasPendingSignature = Boolean(
+        log.signatureBlob && !log.signatureUploaded && log.signedByName.trim()
+      );
+      const shouldCloseAfterMedia =
+        log.status === 'CLOSED' && (hasPendingPhotos || hasPendingSignature);
+
+      const initialStatus = shouldCloseAfterMedia
+        ? hasPendingSignature || log.signatureUploaded
+          ? 'SIGNED'
+          : 'SYNCED'
+        : log.status === 'DRAFT'
+          ? 'SYNCED'
+          : log.status;
+
       // 1. Subir / actualizar bitácora de forma idempotente usando el UUID generado en cliente
       const syncedLog = await upsertServiceLog({
         id: log.id,
@@ -334,18 +363,13 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
         checklist: log.checklist,
         findings: log.findings,
         work_done: log.workDone,
-        status: log.status === 'DRAFT' ? 'SYNCED' : log.status,
+        status: initialStatus,
         started_at: log.startedAt,
         finished_at: log.finishedAt,
         signed_by_name: log.signedByName,
       });
 
       // 2. Subir fotografías locales pendientes de esta bitácora
-      const localPhotos = await db.servicePhotos
-        .where('serviceLogId')
-        .equals(log.id)
-        .sortBy('createdAt');
-
       const uploadedRemotePhotos = [...(syncedLog.photos || [])];
 
       for (const photo of localPhotos) {
@@ -370,7 +394,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
 
       // 3. Subir firma táctil PNG si existe y aún no se ha enviado
       let finalRemoteLog = syncedLog;
-      if (log.signatureBlob && !log.signatureUploaded && log.signedByName.trim()) {
+      if (hasPendingSignature && log.signatureBlob) {
         finalRemoteLog = await uploadServiceSignature(
           log.id,
           log.signatureBlob,
@@ -378,7 +402,12 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
         );
       }
 
-      // 4. Marcar bitácora como SYNCED en IndexedDB
+      // 4. Si la bitácora estaba lista para cerrarse tras subir fotos/firma, cerrar ahora en backend
+      if (shouldCloseAfterMedia && finalRemoteLog.status !== 'CLOSED') {
+        finalRemoteLog = await patchServiceLogStatus(log.id, 'CLOSED');
+      }
+
+      // 5. Marcar bitácora como SYNCED en IndexedDB
       await db.serviceLogs.update(log.id, {
         correlative: finalRemoteLog.correlative,
         technicianId: finalRemoteLog.technician,
@@ -424,36 +453,38 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
     setLastPullError(null);
 
     try {
-      // Paso 1 (Prioridad): Subir bitácoras locales pendientes o con error en orden cronológico
-      const queue = await db.serviceLogs
-        .where('syncStatus')
-        .anyOf(['PENDING', 'ERROR', 'SYNCING'])
-        .sortBy('updatedAt');
-
       let uploadedLogs = 0;
       let failedLogs = 0;
-
-      for (const item of queue) {
-        if (!navigator.onLine || signal.aborted) break;
-        try {
-          await uploadSingleLogInternal(item);
-          uploadedLogs += 1;
-        } catch {
-          failedLogs += 1;
-        }
-      }
-
-      if (signal.aborted) return;
-
-      // Paso 2 (Prioridad): Sincronizar cambios locales de estado en asignaciones
       let assignResult = { uploaded: 0, failed: 0 };
-      try {
-        assignResult = await syncPendingAssignments();
-      } catch {
-        // Cada asignación guarda su propio syncError en IndexedDB
-      }
 
-      if (signal.aborted) return;
+      if (!clientsOnly) {
+        // Paso 1 (Prioridad): Subir bitácoras locales pendientes o con error en orden cronológico
+        const queue = await db.serviceLogs
+          .where('syncStatus')
+          .anyOf(['PENDING', 'ERROR', 'SYNCING'])
+          .sortBy('updatedAt');
+
+        for (const item of queue) {
+          if (!navigator.onLine || signal.aborted) break;
+          try {
+            await uploadSingleLogInternal(item);
+            uploadedLogs += 1;
+          } catch {
+            failedLogs += 1;
+          }
+        }
+
+        if (signal.aborted) return;
+
+        // Paso 2 (Prioridad): Sincronizar cambios locales de estado en asignaciones
+        try {
+          assignResult = await syncPendingAssignments();
+        } catch {
+          // Cada asignación guarda su propio syncError en IndexedDB
+        }
+
+        if (signal.aborted) return;
+      }
 
       const pullErrors: string[] = [];
 
@@ -470,31 +501,33 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
 
       if (signal.aborted) return;
 
-      // Paso 4: Descargar las bitácoras recientes sincronizadas del servidor
-      try {
-        const pullResult = await pullRemoteLogs(signal);
-        if (pullResult && !signal.aborted) {
-          setTotalRemoteLogsCount(pullResult.totalRemoteCount);
-          setIsLogsCacheTruncated(pullResult.isTruncated);
+      if (!clientsOnly) {
+        // Paso 4: Descargar las bitácoras recientes sincronizadas del servidor
+        try {
+          const pullResult = await pullRemoteLogs(signal);
+          if (pullResult && !signal.aborted) {
+            setTotalRemoteLogsCount(pullResult.totalRemoteCount);
+            setIsLogsCacheTruncated(pullResult.isTruncated);
+          }
+        } catch (err) {
+          if (!isAbortError(err) && !signal.aborted) {
+            pullErrors.push(
+              extractApiError(err, 'No se pudieron actualizar las bitácoras desde el servidor.')
+            );
+          }
         }
-      } catch (err) {
-        if (!isAbortError(err) && !signal.aborted) {
-          pullErrors.push(
-            extractApiError(err, 'No se pudieron actualizar las bitácoras desde el servidor.')
-          );
-        }
-      }
 
-      if (signal.aborted) return;
+        if (signal.aborted) return;
 
-      // Paso 5: Actualizar asignaciones cacheadas offline en IndexedDB
-      try {
-        await refreshAssignments(signal);
-      } catch (err) {
-        if (!isAbortError(err) && !signal.aborted) {
-          pullErrors.push(
-            extractApiError(err, 'No se pudieron actualizar las asignaciones desde el servidor.')
-          );
+        // Paso 5: Actualizar asignaciones cacheadas offline en IndexedDB
+        try {
+          await refreshAssignments(signal);
+        } catch (err) {
+          if (!isAbortError(err) && !signal.aborted) {
+            pullErrors.push(
+              extractApiError(err, 'No se pudieron actualizar las asignaciones desde el servidor.')
+            );
+          }
         }
       }
 
@@ -565,6 +598,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
       }
     }
   }, [
+    clientsOnly,
     enabled,
     pullRemoteLogs,
     refreshAssignments,
@@ -577,6 +611,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
 
   const syncSingleLog = useCallback(
     async (logId: string): Promise<SyncSingleLogResult> => {
+      if (clientsOnly) return 'not_found';
       if (!enabled || !navigator.onLine) return 'offline';
       if (syncingRef.current) {
         queuedResyncRef.current = true;
@@ -603,11 +638,12 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
         }
       }
     },
-    [enabled, uploadSingleLogInternal]
+    [clientsOnly, enabled, uploadSingleLogInternal]
   );
 
   const syncSingleAssignment = useCallback(
     async (assignmentId: string): Promise<SyncSingleAssignmentResult> => {
+      if (clientsOnly) return 'not_found';
       if (!enabled || !navigator.onLine) return 'offline';
       if (syncingRef.current) {
         queuedResyncRef.current = true;
@@ -634,7 +670,7 @@ export function useSyncQueue(enabled: boolean): SyncQueueState {
         }
       }
     },
-    [enabled, syncSingleAssignmentInternal]
+    [clientsOnly, enabled, syncSingleAssignmentInternal]
   );
 
   // Detectar cambios de conectividad en el navegador

@@ -5,6 +5,7 @@ from .views import (
     ClientViewSet,
     OrganizationTechnicianViewSet,
     OrganizationUserManagementViewSet,
+    OrganizationView,
     ServiceAssignmentViewSet,
     ServiceLogViewSet,
 )
@@ -17,5 +18,6 @@ router.register(r"users", OrganizationUserManagementViewSet, basename="user")
 router.register(r"assignments", ServiceAssignmentViewSet, basename="assignment")
 
 urlpatterns = [
+    path("organization/", OrganizationView.as_view(), name="organization-detail"),
     path("", include(router.urls)),
 ]

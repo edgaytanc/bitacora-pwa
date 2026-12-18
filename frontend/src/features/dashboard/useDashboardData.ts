@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import type { ServiceType } from '../../types';
+import { compareAssignmentsPriority } from '../../utils/assignmentSchedule';
 import { isOverdueLocal, isTodayLocal, toLocalDateKey } from '../../utils/dateLocal';
 import { formatDateGroupHeader, formatShortDate, formatTimeOnly } from './formatters';
 import {
@@ -108,10 +109,15 @@ function parseDashboardQueryFilters(params: URLSearchParams): ParsedDashboardQue
   };
 }
 
-function resolveAssignmentTimestamp(iso: string | null | undefined): number {
-  if (!iso) return Number.POSITIVE_INFINITY;
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+function isLaterIso(candidate: string | null | undefined, current: string | null | undefined): boolean {
+  if (!candidate) return false;
+  if (!current) return true;
+  const candidateMs = Date.parse(candidate);
+  const currentMs = Date.parse(current);
+  if (Number.isFinite(candidateMs) && Number.isFinite(currentMs)) {
+    return candidateMs > currentMs;
+  }
+  return candidate > current;
 }
 
 function resolveAssignmentUrgency(
@@ -179,6 +185,21 @@ export function useDashboardData() {
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [search, setSearch] = useState('');
   const [retryingLogId, setRetryingLogId] = useState<string | null>(null);
+  // Reloj reactivo cada 60 s y al volver a foco para actualizar vencimientos y cortes de día (MED-14)
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const refreshTick = () => setNowTick(Date.now());
+    const intervalId = window.setInterval(refreshTick, 60_000);
+    const handleVisibility = () => {
+      if (!document.hidden) refreshTick();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   // Sincronizar filtros cuando el usuario llega desde /reports con query params nuevos
   useEffect(() => {
@@ -217,7 +238,11 @@ export function useDashboardData() {
   }, [logs, isAdmin, user]);
 
   const isInitialLoading =
-    logs === undefined || (allLogs.length === 0 && isSyncing && !lastSyncedAt && !lastPullError);
+    logs === undefined ||
+    (allLogs.length === 0 &&
+      !lastSyncedAt &&
+      !lastPullError &&
+      (isSyncing || (isOnline && !hasCompletedInitialSync)));
 
   const localPendingLogsCount = useMemo(
     () => allLogs.filter((l) => l.syncStatus !== 'SYNCED').length,
@@ -251,7 +276,7 @@ export function useDashboardData() {
     return ids;
   }, [drafts]);
 
-  // Asignaciones activas relevantes para el rol actual, ordenadas por scheduledFor ascendente
+  // Asignaciones activas relevantes para el rol actual, priorizando IN_PROGRESS igual que /assignments (LOW-05, MED-14)
   const {
     activeAssignmentsCount,
     overdueAssignmentsCount,
@@ -259,20 +284,14 @@ export function useDashboardData() {
     urgentAssignmentsCount,
     nextAssignment,
   } = useMemo(() => {
-    const now = new Date();
+    const now = new Date(nowTick);
     const scoped = assignments.filter((a) => {
       if (a.status !== 'PENDING' && a.status !== 'IN_PROGRESS') return false;
       if (isAdmin || !user) return true;
       return a.technicianId === user.id;
     });
 
-    const sorted = [...scoped].sort((a, b) => {
-      const diff =
-        resolveAssignmentTimestamp(a.scheduledFor) -
-        resolveAssignmentTimestamp(b.scheduledFor);
-      if (diff !== 0) return diff;
-      return a.updatedAt.localeCompare(b.updatedAt);
-    });
+    const sorted = [...scoped].sort((a, b) => compareAssignmentsPriority(a, b, now));
 
     let overdue = 0;
     let today = 0;
@@ -305,9 +324,9 @@ export function useDashboardData() {
       urgentAssignmentsCount: urgent,
       nextAssignment: next,
     };
-  }, [assignments, isAdmin, user, draftAssignmentIds]);
+  }, [assignments, isAdmin, user, draftAssignmentIds, nowTick]);
 
-  const todayKey = toLocalDateKey(new Date());
+  const todayKey = useMemo(() => toLocalDateKey(new Date(nowTick)), [nowTick]);
 
   // Métricas KPI calculadas en zona horaria local
   const kpis = useMemo<DashboardKpis>(() => {
@@ -319,7 +338,7 @@ export function useDashboardData() {
     const unsigned = total - signedOrClosed;
     const syncRate = total > 0 ? Math.round((synced / total) * 100) : null;
 
-    const currentTodayKey = toLocalDateKey(new Date());
+    const currentTodayKey = todayKey;
     const monthPrefix = currentTodayKey.slice(0, 7);
 
     let todayCount = 0;
@@ -354,7 +373,7 @@ export function useDashboardData() {
       syncRate,
       checklistCompletion,
     };
-  }, [allLogs]);
+  }, [allLogs, todayKey]);
 
   // Resumen de técnicos agrupado estrictamente por technicianId (sin imputar lastSyncedAt falso)
   const technicians = useMemo<TechnicianSummary[]>(() => {
@@ -389,7 +408,7 @@ export function useDashboardData() {
         existing.totalLogs += 1;
         if (log.syncStatus !== 'SYNCED') existing.pendingLogs += 1;
         if (log.status === 'SIGNED' || log.status === 'CLOSED') existing.signedLogs += 1;
-        if (!existing.lastActivityAt || activityTs > existing.lastActivityAt) {
+        if (isLaterIso(activityTs, existing.lastActivityAt)) {
           existing.lastActivityAt = activityTs;
         }
       } else {

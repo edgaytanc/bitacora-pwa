@@ -2,6 +2,7 @@ import logging
 import uuid
 
 from django.db import transaction
+from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -10,7 +11,9 @@ from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from core.auth import revoke_user_tokens
 from reports.tasks import process_closed_service_log, render_service_log_pdf
 
 from .models import Client, ServiceAssignment, ServiceLog, ServicePhoto, User
@@ -18,12 +21,15 @@ from .permissions import (
     HasOrganization,
     IsAdminOrAssignedTechnician,
     IsAdminOrOwnerTechnician,
+    IsClientAuthorized,
     IsOrganizationAdmin,
     IsOrganizationAdminOrReadOnly,
+    IsOrganizationAdminOrReception,
     is_org_admin,
 )
 from .serializers import (
     ClientSerializer,
+    OrganizationSerializer,
     OrganizationUserCreateSerializer,
     OrganizationUserSerializer,
     OrganizationUserUpdateSerializer,
@@ -102,12 +108,45 @@ def _sync_assignment_status_from_log(service_log: ServiceLog) -> None:
         assignment.save(update_fields=["status", "updated_at"])
 
 
+class OrganizationView(APIView):
+    """
+    GET / PATCH de la organización del usuario autenticado:
+    - GET: permitido para cualquier usuario autenticado de la organización.
+    - PATCH: permitido exclusivamente para ADMIN (403 para TECHNICIAN y RECEPTION).
+    Soporta multipart/form-data (logo PNG/JPG/WEBP/SVG), JSON y eliminación de logo.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        HasOrganization,
+        IsOrganizationAdminOrReadOnly,
+    ]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request):
+        serializer = OrganizationSerializer(
+            request.user.organization, context={"request": request}
+        )
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def patch(self, request):
+        serializer = OrganizationSerializer(
+            request.user.organization,
+            data=request.data,
+            partial=True,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
 class ClientViewSet(viewsets.ModelViewSet):
     serializer_class = ClientSerializer
     permission_classes = [
         IsAuthenticated,
         HasOrganization,
-        IsOrganizationAdminOrReadOnly,
+        IsClientAuthorized,
     ]
     search_fields = ["name", "contact_name", "contact_email", "phone", "address"]
     ordering_fields = ["name", "created_at", "is_active"]
@@ -129,24 +168,48 @@ class ClientViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(organization=self.request.user.organization)
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+        except ProtectedError:
+            return Response(
+                {
+                    "detail": (
+                        "No se puede eliminar este cliente porque tiene bitácoras, "
+                        "asignaciones u órdenes de taller asociadas. Desactívalo en su lugar."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class OrganizationTechnicianViewSet(viewsets.ReadOnlyModelViewSet):
-    """Lista los usuarios/técnicos de la organización (uso exclusivo de ADMIN para filtros y reportes)."""
+    """
+    Lista los técnicos/administradores asignables de la organización
+    (excluye usuarios con rol RECEPTION). Accesible para ADMIN y RECEPTION.
+    """
 
     serializer_class = OrganizationUserSerializer
-    permission_classes = [IsAuthenticated, HasOrganization, IsOrganizationAdmin]
+    permission_classes = [
+        IsAuthenticated,
+        HasOrganization,
+        IsOrganizationAdminOrReception,
+    ]
     pagination_class = None
 
     def get_queryset(self):
         return User.objects.filter(
-            organization=self.request.user.organization
+            organization=self.request.user.organization,
+            role__in=[User.Role.TECHNICIAN, User.Role.ADMIN],
         ).order_by("first_name", "last_name", "username")
 
 
 class OrganizationUserManagementViewSet(viewsets.ModelViewSet):
     """
     Gestión de usuarios y roles dentro de la organización (uso exclusivo de ADMIN).
-    Permite listar, crear (TECHNICIAN/ADMIN), actualizar (rol/perfil/is_active) y restablecer contraseña.
+    Permite listar, crear (TECHNICIAN/RECEPTION/ADMIN), actualizar (rol/perfil/is_active) y restablecer contraseña.
     """
 
     permission_classes = [IsAuthenticated, HasOrganization, IsOrganizationAdmin]
@@ -161,7 +224,7 @@ class OrganizationUserManagementViewSet(viewsets.ModelViewSet):
         ).order_by("first_name", "last_name", "username")
 
         role_param = self.request.query_params.get("role")
-        if role_param in (User.Role.ADMIN, User.Role.TECHNICIAN):
+        if role_param in User.Role.values:
             qs = qs.filter(role=role_param)
 
         is_active_param = self.request.query_params.get("is_active")
@@ -183,14 +246,24 @@ class OrganizationUserManagementViewSet(viewsets.ModelViewSet):
             return UserResetPasswordSerializer
         return OrganizationUserSerializer
 
+    def perform_update(self, serializer):
+        was_active = serializer.instance.is_active
+        updated_user = serializer.save()
+        if was_active and not updated_user.is_active:
+            revoke_user_tokens(updated_user)
+
     @action(detail=True, methods=["post"], url_path="reset-password")
     def reset_password(self, request, pk=None):
         """POST /api/v1/users/{id}/reset-password/ — Restablece la contraseña de un usuario de la organización."""
         target_user = self.get_object()
-        serializer = UserResetPasswordSerializer(data=request.data)
+        serializer = UserResetPasswordSerializer(
+            data=request.data,
+            context={"request": request, "target_user": target_user},
+        )
         serializer.is_valid(raise_exception=True)
         target_user.set_password(serializer.validated_data["password"])
         target_user.save(update_fields=["password"])
+        revoke_user_tokens(target_user)
         return Response(
             {"detail": "Contraseña actualizada correctamente."},
             status=status.HTTP_200_OK,
@@ -352,6 +425,13 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
                         },
                         status=status.HTTP_403_FORBIDDEN,
                     )
+                if existing.status == ServiceLog.Status.CLOSED:
+                    return Response(
+                        {
+                            "detail": "Esta bitácora ya está cerrada y no puede modificarse."
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 previous_status = existing.status
                 serializer = self.get_serializer(
                     existing, data=request.data, partial=False
@@ -415,6 +495,11 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         instance = self.get_object()
+        if instance.status == ServiceLog.Status.CLOSED:
+            return Response(
+                {"detail": "Esta bitácora ya está cerrada y no puede modificarse."},
+                status=status.HTTP_409_CONFLICT,
+            )
         previous_status = instance.status
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
@@ -426,6 +511,15 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         ):
             _enqueue_closed_service_log(updated.id)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status == ServiceLog.Status.CLOSED:
+            return Response(
+                {"detail": "Esta bitácora ya está cerrada y no puede eliminarse."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["get"], url_path="pdf")
     def pdf(self, request, pk=None):
@@ -442,7 +536,7 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
             if request.query_params.get("download") in ("1", "true", "yes")
             else "inline"
         )
-        filename = f"bitacora_{service_log.correlative:04d}.pdf"
+        filename = f"trazix_acta_{service_log.correlative:04d}.pdf"
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
         return response
@@ -459,6 +553,13 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         Acepta `id` (UUID) del cliente de forma idempotente.
         """
         service_log = self.get_object()
+        if service_log.status == ServiceLog.Status.CLOSED:
+            return Response(
+                {
+                    "detail": "No se pueden agregar ni modificar fotografías en una bitácora cerrada."
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         raw_id = request.data.get("id")
 
         if raw_id:
@@ -514,6 +615,13 @@ class ServiceLogViewSet(viewsets.ModelViewSet):
         junto con `signed_by_name`, y actualiza el estado de la bitácora a SIGNED.
         """
         service_log = self.get_object()
+        if service_log.status == ServiceLog.Status.CLOSED:
+            return Response(
+                {
+                    "detail": "No se puede modificar la firma de una bitácora cerrada."
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         serializer = SignatureUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 

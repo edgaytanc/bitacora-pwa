@@ -8,7 +8,7 @@
       size: letter;
       margin: 1.4cm 1.4cm 1.8cm 1.4cm;
       @bottom-left {
-        content: "{{ org.name|escapejs }} · Acta de Servicio #{{ log.correlative|stringformat:'04d' }}";
+        content: "{% if pdf_footer_left %}{{ pdf_footer_left|safe }}{% else %}Acta de Servicio #{{ log.correlative|stringformat:'04d' }} · TRAZIX{% endif %}";
         font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
         font-size: 8px;
         color: #64748b;
@@ -358,7 +358,7 @@
     }
 
     .signature-placeholder {
-      color: #94a3b8;
+      color: #64748b;
       font-style: italic;
       font-size: 9px;
     }
@@ -399,7 +399,7 @@
       <div>
         <h1 class="org-name">{{ org.name }}</h1>
         <div class="org-meta">
-          {% if org.tax_id %}<div><strong>RFC / NIF:</strong> {{ org.tax_id }}</div>{% endif %}
+          {% if org.tax_id %}<div><strong>NIT / RFC:</strong> {{ org.tax_id }}</div>{% endif %}
           {% if org.address %}<div>{{ org.address }}</div>{% endif %}
           <div>
             {% if org.phone %}Tel: {{ org.phone }}{% endif %}
@@ -569,7 +569,7 @@
       </div>
     </div>
     <div class="legal-note">
-      Documento generado electrónicamente el {{ generated_at|date:"d/m/Y H:i" }} &middot; ID de registro: {{ log.id }}
+      Documento generado electrónicamente con TRAZIX el {{ generated_at|date:"d/m/Y H:i" }} &middot; ID de registro: {{ log.id }}
     </div>
   </section>
 </body>

@@ -1,6 +1,28 @@
-import { CheckCircle2, Clock, Edit3, KeyRound, Mail, Power, Shield, Wrench } from 'lucide-react';
-import { USER_ROLE_LABELS, type OrganizationUser } from '../../types';
+import {
+  CheckCircle2,
+  Clock,
+  Edit3,
+  KeyRound,
+  Mail,
+  Power,
+  Shield,
+  UserCheck,
+  Wrench,
+} from 'lucide-react';
+import { USER_ROLE_LABELS, type OrganizationUser, type UserRole } from '../../types';
 import { formatLastLogin } from './useUsersManagement';
+
+function getRoleBadgeClasses(role: UserRole): string {
+  if (role === 'ADMIN') return 'border-accent/40 bg-accent-soft text-accent';
+  if (role === 'RECEPTION') return 'border-rule-2 bg-paper-3 text-ink';
+  return 'border-cool/40 bg-cool-soft text-cool';
+}
+
+function RoleIcon({ role }: { role: UserRole }) {
+  if (role === 'ADMIN') return <Shield className="h-3 w-3 shrink-0" />;
+  if (role === 'RECEPTION') return <UserCheck className="h-3 w-3 shrink-0 text-accent" />;
+  return <Wrench className="h-3 w-3 shrink-0" />;
+}
 
 interface UsersDirectoryProps {
   users: OrganizationUser[];
@@ -61,13 +83,12 @@ export function UsersDirectory({
               {users.map((u) => {
                 const isSelf = u.id === currentUserId;
                 const isBusy = togglingId === u.id;
-                const isUserAdmin = u.role === 'ADMIN';
                 const lastLoginLabel = formatLastLogin(u.last_login);
                 return (
                   <tr
                     key={u.id}
                     className={`transition-colors duration-micro hover:bg-paper-3 ${
-                      !u.is_active ? 'opacity-70' : ''
+                      !u.is_active ? 'bg-paper-3/45' : ''
                     }`}
                   >
                     <td className="px-4 py-3">
@@ -85,10 +106,13 @@ export function UsersDirectory({
                     </td>
                     <td className="px-4 py-3">
                       {u.email ? (
-                        <span className="inline-flex max-w-[200px] items-center gap-1.5 text-xs text-ink-2">
+                        <a
+                          href={`mailto:${u.email}`}
+                          className="inline-flex max-w-[200px] items-center gap-1.5 text-xs text-ink-2 transition-colors duration-micro hover:text-accent hover:underline"
+                        >
                           <Mail className="h-3.5 w-3.5 shrink-0 text-muted" />
                           <span className="truncate">{u.email}</span>
-                        </span>
+                        </a>
                       ) : (
                         <span className="text-xs text-muted">Sin correo</span>
                       )}
@@ -104,17 +128,9 @@ export function UsersDirectory({
                     </td>
                     <td className="px-4 py-3">
                       <span
-                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${
-                          isUserAdmin
-                            ? 'border-accent/40 bg-accent-soft text-accent'
-                            : 'border-cool/40 bg-cool-soft text-cool'
-                        }`}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${getRoleBadgeClasses(u.role)}`}
                       >
-                        {isUserAdmin ? (
-                          <Shield className="h-3 w-3 shrink-0" />
-                        ) : (
-                          <Wrench className="h-3 w-3 shrink-0" />
-                        )}
+                        <RoleIcon role={u.role} />
                         {USER_ROLE_LABELS[u.role]}
                       </span>
                     </td>
@@ -184,12 +200,11 @@ export function UsersDirectory({
         {users.map((u) => {
           const isSelf = u.id === currentUserId;
           const isBusy = togglingId === u.id;
-          const isUserAdmin = u.role === 'ADMIN';
           const lastLoginLabel = formatLastLogin(u.last_login);
           return (
             <article
               key={u.id}
-              className={`flex flex-col gap-3 p-4 ${!u.is_active ? 'opacity-70' : ''}`}
+              className={`flex flex-col gap-3 p-4 ${!u.is_active ? 'bg-paper-3/45' : ''}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -208,17 +223,9 @@ export function UsersDirectory({
 
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${
-                      isUserAdmin
-                        ? 'border-accent/40 bg-accent-soft text-accent'
-                        : 'border-cool/40 bg-cool-soft text-cool'
-                    }`}
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-pill border px-2 py-0.5 text-xs font-medium ${getRoleBadgeClasses(u.role)}`}
                   >
-                    {isUserAdmin ? (
-                      <Shield className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <Wrench className="h-3 w-3 shrink-0" />
-                    )}
+                    <RoleIcon role={u.role} />
                     {USER_ROLE_LABELS[u.role]}
                   </span>
                   <span
@@ -234,12 +241,15 @@ export function UsersDirectory({
                 </div>
               </div>
 
-              <div className="space-y-1.5 text-xs text-ink-2">
+              <div className="space-y-1 text-xs text-ink-2">
                 {u.email && (
-                  <p className="flex items-center gap-2">
+                  <a
+                    href={`mailto:${u.email}`}
+                    className="inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-pill px-2 -mx-2 text-ink-2 transition-colors duration-micro hover:bg-paper-3 hover:text-accent hover:underline sm:min-h-[32px]"
+                  >
                     <Mail className="h-3.5 w-3.5 shrink-0 text-muted" />
                     <span className="truncate">{u.email}</span>
-                  </p>
+                  </a>
                 )}
                 <p className="flex items-center gap-2 text-muted">
                   <Clock className="h-3.5 w-3.5 shrink-0" />

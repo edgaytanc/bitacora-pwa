@@ -11,10 +11,11 @@ import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 import {
   extractApiError,
-  fetchOrganizationUsers,
+  fetchOrganizationTechnicians,
   isAbortError,
   updateAssignment,
 } from '../services/api';
+import { markAssignmentInProgressOfflineFirst } from '../utils/assignmentStatus';
 import type {
   AssignmentStatus,
   OrganizationUser,
@@ -116,6 +117,7 @@ export function useAssignments() {
 
   const [feedback, setFeedback] = useState<AssignmentFeedback | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const busyIdRef = useRef<string | null>(null);
 
   // Modal crear / editar asignación (ADMIN)
   const [formModalOpen, setFormModalOpen] = useState(false);
@@ -124,6 +126,7 @@ export function useAssignments() {
   // Modal confirmación de cancelación (ADMIN)
   const [cancelTarget, setCancelTarget] = useState<LocalServiceAssignment | null>(null);
   const [cancellingTarget, setCancellingTarget] = useState(false);
+  const cancellingTargetRef = useRef(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const refreshControllerRef = useRef<AbortController | null>(null);
@@ -179,10 +182,10 @@ export function useAssignments() {
         refreshClients({ signal: controller.signal }).catch(() => {
           // Mantener catálogo local si falla refresco secundario
         }),
-        fetchOrganizationUsers(controller.signal)
+        fetchOrganizationTechnicians(controller.signal)
           .then((list) => {
             if (active && !controller.signal.aborted) {
-              setOrgUsers(list);
+              setOrgUsers(list.filter((u) => u.role !== 'RECEPTION'));
               setUsersError(null);
             }
           })
@@ -220,7 +223,7 @@ export function useAssignments() {
 
   const activeTechnicians = useMemo(() => {
     return orgUsers
-      .filter((u) => u.is_active)
+      .filter((u) => u.is_active && u.role !== 'RECEPTION')
       .sort((a, b) => {
         if (a.role !== b.role) return a.role === 'TECHNICIAN' ? -1 : 1;
         return a.full_name.localeCompare(b.full_name);
@@ -229,8 +232,9 @@ export function useAssignments() {
 
   // Opciones de respaldo para filtro de técnicos cuando orgUsers está vacío (offline o error, A-02)
   const techFilterOptions = useMemo<TechFilterOption[]>(() => {
-    if (orgUsers.length > 0) {
-      return orgUsers.map((u) => ({
+    const assignableUsers = orgUsers.filter((u) => u.role !== 'RECEPTION');
+    if (assignableUsers.length > 0) {
+      return assignableUsers.map((u) => ({
         id: u.id,
         label: `${u.full_name} (@${u.username})`,
       }));
@@ -254,17 +258,25 @@ export function useAssignments() {
     let overdue = 0;
     let today = 0;
 
+    const matchesStatusTab = (item: LocalServiceAssignment) => {
+      if (statusFilter === 'ALL') return true;
+      if (statusFilter === 'ACTIVE') return isActiveAssignmentStatus(item.status);
+      return item.status === statusFilter;
+    };
+
     for (const item of allAssignments) {
       if (item.status === 'PENDING') pending += 1;
       else if (item.status === 'IN_PROGRESS') inProgress += 1;
       else if (item.status === 'COMPLETED') completed += 1;
       else if (item.status === 'CANCELLED') cancelled += 1;
 
-      if (isOverdueAssignment(item, now)) {
-        overdue += 1;
-      }
-      if (isActiveAssignmentStatus(item.status) && isScheduledTodayLocal(item, now)) {
-        today += 1;
+      if (matchesStatusTab(item)) {
+        if (isOverdueAssignment(item, now)) {
+          overdue += 1;
+        }
+        if (isScheduledTodayLocal(item, now)) {
+          today += 1;
+        }
       }
     }
 
@@ -278,7 +290,7 @@ export function useAssignments() {
       overdue,
       today,
     };
-  }, [allAssignments, now]);
+  }, [allAssignments, now, statusFilter]);
 
   const filterTabs = useMemo<FilterTabOption[]>(() => {
     if (isAdmin) {
@@ -428,9 +440,9 @@ export function useAssignments() {
     setLoadingUsers(true);
     setUsersError(null);
     try {
-      const list = await fetchOrganizationUsers(controller.signal);
+      const list = await fetchOrganizationTechnicians(controller.signal);
       if (controller.signal.aborted) return;
-      setOrgUsers(list);
+      setOrgUsers(list.filter((u) => u.role !== 'RECEPTION'));
       setUsersError(null);
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) return;
@@ -475,10 +487,10 @@ export function useAssignments() {
         refreshClients({ force: true, signal: controller.signal }).catch(() => {
           // Mantener caché de clientes si falla actualización secundaria
         }),
-        fetchOrganizationUsers(controller.signal)
+        fetchOrganizationTechnicians(controller.signal)
           .then((list) => {
             if (!controller.signal.aborted) {
-              setOrgUsers(list);
+              setOrgUsers(list.filter((u) => u.role !== 'RECEPTION'));
               setUsersError(null);
             }
           })
@@ -547,7 +559,8 @@ export function useAssignments() {
 
   const handleUpdateStatusOfflineFirst = useCallback(
     async (item: LocalServiceAssignment, nextStatus: AssignmentStatus) => {
-      if (busyId === item.id) return;
+      if (busyIdRef.current === item.id) return;
+      busyIdRef.current = item.id;
       setBusyId(item.id);
       setFeedback(null);
 
@@ -565,6 +578,7 @@ export function useAssignments() {
           type: 'err',
           text: extractApiError(localErr, 'No se pudo guardar el estado en este dispositivo.'),
         });
+        busyIdRef.current = null;
         setBusyId(null);
         return;
       }
@@ -574,6 +588,7 @@ export function useAssignments() {
           type: 'info',
           text: 'Estado actualizado en este dispositivo. Se sincronizará automáticamente al reconectar.',
         });
+        busyIdRef.current = null;
         setBusyId(null);
         return;
       }
@@ -607,15 +622,16 @@ export function useAssignments() {
           text: `Estado guardado en este dispositivo, pero no se pudo sincronizar: ${extractApiError(syncErr, 'Error de red.')}`,
         });
       } finally {
+        busyIdRef.current = null;
         setBusyId(null);
       }
     },
-    [busyId, isOnline, syncSingleAssignment]
+    [isOnline, syncSingleAssignment]
   );
 
   const handleRetrySyncAssignment = useCallback(
     async (item: LocalServiceAssignment) => {
-      if (busyId === item.id) return;
+      if (busyIdRef.current === item.id) return;
       if (!isOnline) {
         setFeedback({
           type: 'info',
@@ -624,6 +640,7 @@ export function useAssignments() {
         return;
       }
 
+      busyIdRef.current = item.id;
       setBusyId(item.id);
       setFeedback(null);
       try {
@@ -655,56 +672,39 @@ export function useAssignments() {
           text: `No se pudo sincronizar "${item.title}": ${extractApiError(err, 'Error de servidor.')}`,
         });
       } finally {
+        busyIdRef.current = null;
         setBusyId(null);
       }
     },
-    [busyId, isOnline, syncSingleAssignment]
+    [isOnline, syncSingleAssignment]
   );
 
   const handleStartServiceLog = useCallback(
     async (item: LocalServiceAssignment) => {
-      if (busyId === item.id) return;
+      if (busyIdRef.current === item.id) return;
+      busyIdRef.current = item.id;
       setBusyId(item.id);
       setFeedback(null);
       try {
-        let assignmentForWizard: LocalServiceAssignment = item;
+        const assignmentForWizard = await markAssignmentInProgressOfflineFirst(item, {
+          isOnline,
+          syncSingleAssignment,
+        });
 
-        // Si estaba PENDING, marcarla IN_PROGRESS offline-first antes de abrir la bitácora
-        if (item.status === 'PENDING') {
-          const nowIso = new Date().toISOString();
-          await db.serviceAssignments.update(item.id, {
-            status: 'IN_PROGRESS',
-            pendingStatus: 'IN_PROGRESS',
-            syncStatus: 'PENDING',
-            syncError: null,
-            updatedAt: nowIso,
-          });
-          assignmentForWizard = {
-            ...item,
-            status: 'IN_PROGRESS',
-            pendingStatus: 'IN_PROGRESS',
-            syncStatus: 'PENDING',
-            syncError: null,
-            updatedAt: nowIso,
-          };
-          if (isOnline) {
-            void syncSingleAssignment(item.id).catch(() => {
-              // El error se refleja en syncStatus: 'ERROR' y syncError dentro de Dexie
-            });
-          }
-        }
-
-        navigate(`/new?assignment=${item.id}`, { state: { assignment: assignmentForWizard } });
+        navigate(`/new?assignment=${encodeURIComponent(item.id)}`, {
+          state: { assignment: assignmentForWizard },
+        });
       } catch (err) {
         setFeedback({
           type: 'err',
           text: extractApiError(err, 'No se pudo iniciar la bitácora para esta asignación.'),
         });
       } finally {
+        busyIdRef.current = null;
         setBusyId(null);
       }
     },
-    [busyId, isOnline, navigate, syncSingleAssignment]
+    [isOnline, navigate, syncSingleAssignment]
   );
 
   const handleRequestCancelAssignment = useCallback(
@@ -717,7 +717,7 @@ export function useAssignments() {
   );
 
   const handleCloseCancelModal = useCallback(() => {
-    if (cancellingTarget) return;
+    if (cancellingTargetRef.current || cancellingTarget) return;
     cancelControllerRef.current?.abort();
     cancelControllerRef.current = null;
     setCancelTarget(null);
@@ -725,7 +725,7 @@ export function useAssignments() {
   }, [cancellingTarget]);
 
   const handleConfirmCancelAssignment = useCallback(async () => {
-    if (!cancelTarget || !isAdmin || cancellingTarget) return;
+    if (!cancelTarget || !isAdmin || cancellingTargetRef.current || cancellingTarget) return;
     if (!isOnline) {
       setCancelError('Sin conexión a internet. Reconéctate para cancelar esta asignación.');
       return;
@@ -735,6 +735,8 @@ export function useAssignments() {
     const controller = new AbortController();
     cancelControllerRef.current = controller;
 
+    cancellingTargetRef.current = true;
+    busyIdRef.current = cancelTarget.id;
     setCancellingTarget(true);
     setBusyId(cancelTarget.id);
     setCancelError(null);
@@ -755,6 +757,8 @@ export function useAssignments() {
       setCancelError(extractApiError(err, 'No se pudo cancelar la asignación.'));
     } finally {
       if (cancelControllerRef.current === controller) {
+        cancellingTargetRef.current = false;
+        busyIdRef.current = null;
         setCancellingTarget(false);
         setBusyId(null);
         cancelControllerRef.current = null;

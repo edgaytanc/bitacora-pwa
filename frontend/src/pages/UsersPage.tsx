@@ -23,7 +23,10 @@ export function UsersPage() {
       />
 
       {!vm.isOnline && (
-        <div className="flex items-center gap-2.5 rounded-card border border-accent/50 bg-accent-soft px-4 py-3 text-xs font-medium text-ink">
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-card border border-accent/50 bg-accent-soft px-4 py-3 text-xs font-medium text-ink"
+        >
           <CloudOff className="h-4 w-4 shrink-0 text-accent" />
           <span>
             La administración de usuarios y contraseñas requiere conexión a internet.

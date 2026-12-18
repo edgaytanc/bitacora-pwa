@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, Save, X } from 'lucide-react';
+import {
+  FINDINGS_MAX_LENGTH,
+  WORK_DONE_MAX_LENGTH,
+} from '../../features/service-log-wizard/types';
 
 interface LogEditPanelProps {
   findings: string;
@@ -116,16 +120,28 @@ export function LogEditPanel({
 
       <div className="space-y-3">
         <div>
-          <label
-            htmlFor="edit-findings"
-            className="mb-1.5 block text-xs font-medium text-ink-2"
-          >
-            Diagnóstico / Hallazgos *
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="edit-findings"
+              className="block text-xs font-medium text-ink-2"
+            >
+              Diagnóstico / Hallazgos *
+            </label>
+            <span
+              className={`measured text-[11px] ${
+                findings.length >= FINDINGS_MAX_LENGTH * 0.9
+                  ? 'font-medium text-accent'
+                  : 'text-muted'
+              }`}
+            >
+              {findings.length}/{FINDINGS_MAX_LENGTH}
+            </span>
+          </div>
           <textarea
             ref={findingsRef}
             id="edit-findings"
             rows={3}
+            maxLength={FINDINGS_MAX_LENGTH}
             value={findings}
             disabled={isSaving}
             onChange={(e) => onFindingsChange(e.target.value)}
@@ -147,15 +163,27 @@ export function LogEditPanel({
         </div>
 
         <div>
-          <label
-            htmlFor="edit-work-done"
-            className="mb-1.5 block text-xs font-medium text-ink-2"
-          >
-            Trabajo realizado
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="edit-work-done"
+              className="block text-xs font-medium text-ink-2"
+            >
+              Trabajo realizado
+            </label>
+            <span
+              className={`measured text-[11px] ${
+                workDone.length >= WORK_DONE_MAX_LENGTH * 0.9
+                  ? 'font-medium text-accent'
+                  : 'text-muted'
+              }`}
+            >
+              {workDone.length}/{WORK_DONE_MAX_LENGTH}
+            </span>
+          </div>
           <textarea
             id="edit-work-done"
             rows={3}
+            maxLength={WORK_DONE_MAX_LENGTH}
             value={workDone}
             disabled={isSaving}
             onChange={(e) => onWorkDoneChange(e.target.value)}

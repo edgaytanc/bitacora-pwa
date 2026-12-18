@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import imageCompression from 'browser-image-compression';
 import {
   Camera,
@@ -9,9 +9,12 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { PHOTO_TAG_LABELS, type PhotoTag } from '../types';
+import {
+  PhotoLightboxModal,
+  type LightboxPhotoItem,
+} from './log-detail/PhotoLightboxModal';
 
 export interface CapturedPhotoItem {
   id: string;
@@ -25,6 +28,8 @@ interface CameraCaptureProps {
   photos: CapturedPhotoItem[];
   onChange: (photos: CapturedPhotoItem[]) => void;
   maxPhotos?: number;
+  showTagSelector?: boolean;
+  emptyHint?: string;
 }
 
 const PHOTO_TAGS: PhotoTag[] = ['BEFORE', 'AFTER', 'EVIDENCE'];
@@ -84,10 +89,19 @@ async function compressImageWithFallback(file: File): Promise<Blob> {
   return blob;
 }
 
-export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCaptureProps) {
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+export function CameraCapture({
+  photos,
+  onChange,
+  maxPhotos = 3,
+  showTagSelector = true,
+  emptyHint,
+}: CameraCaptureProps) {
+  const instanceId = useId();
+  const cameraInputId = `${instanceId}-camera`;
+  const galleryInputId = `${instanceId}-gallery`;
   const urlCacheRef = useRef<Map<string, string>>(new Map());
+  const photosRef = useRef<CapturedPhotoItem[]>(photos);
+  photosRef.current = photos;
   const undoTimerRef = useRef<number | null>(null);
 
   const [selectedTag, setSelectedTag] = useState<PhotoTag>('EVIDENCE');
@@ -99,27 +113,40 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
     index: number;
   } | null>(null);
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
+  const [lightboxReturnFocusEl, setLightboxReturnFocusEl] = useState<HTMLElement | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
 
-  // Obtener o crear URL cacheada por ID para evitar parpadeo al editar notas/etiquetas (A-07)
-  const getPreviewUrl = (photo: CapturedPhotoItem): string => {
-    const cached = urlCacheRef.current.get(photo.id);
-    if (cached) return cached;
-    const created = URL.createObjectURL(photo.blob);
-    urlCacheRef.current.set(photo.id, created);
-    return created;
-  };
-
-  // Revocar únicamente URLs de fotos que ya no están activas ni en ventana de Deshacer
+  // Crear y revocar ObjectURLs únicamente en useEffect (render puro bajo React 18, HIGH-16)
   useEffect(() => {
-    const activeIds = new Set(photos.map((p) => p.id));
+    const cache = urlCacheRef.current;
+    const activeIds = new Set<string>();
+    let changed = false;
+
+    for (const photo of photos) {
+      activeIds.add(photo.id);
+      if (!cache.has(photo.id)) {
+        cache.set(photo.id, URL.createObjectURL(photo.blob));
+        changed = true;
+      }
+    }
     if (pendingUndo) {
       activeIds.add(pendingUndo.photo.id);
+      if (!cache.has(pendingUndo.photo.id)) {
+        cache.set(pendingUndo.photo.id, URL.createObjectURL(pendingUndo.photo.blob));
+        changed = true;
+      }
     }
-    for (const [id, url] of urlCacheRef.current.entries()) {
+
+    for (const [id, url] of cache.entries()) {
       if (!activeIds.has(id)) {
         URL.revokeObjectURL(url);
-        urlCacheRef.current.delete(id);
+        cache.delete(id);
+        changed = true;
       }
+    }
+
+    if (changed) {
+      setPreviewUrls(Object.fromEntries(cache.entries()));
     }
   }, [photos, pendingUndo]);
 
@@ -137,16 +164,6 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
     };
   }, []);
 
-  // Cerrar lightbox con Escape
-  useEffect(() => {
-    if (!lightboxPhotoId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxPhotoId(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxPhotoId]);
-
   const handleFilesSelected = async (
     event: ChangeEvent<HTMLInputElement>,
     source: 'camera' | 'gallery'
@@ -158,7 +175,7 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
 
     const remainingSlots = maxPhotos - photos.length;
     if (remainingSlots <= 0) {
-      setError(`Solo se permiten hasta ${maxPhotos} fotografías por bitácora.`);
+      setError(`Solo se permiten hasta ${maxPhotos} fotografías.`);
       return;
     }
 
@@ -217,7 +234,12 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
       }
 
       if (addedPhotos.length > 0) {
-        onChange([...photos, ...addedPhotos]);
+        const latestPhotos = photosRef.current;
+        const availableSlots = Math.max(0, maxPhotos - latestPhotos.length);
+        const photosToAppend = addedPhotos.slice(0, availableSlots);
+        if (photosToAppend.length > 0) {
+          onChange([...latestPhotos, ...photosToAppend]);
+        }
       }
       if (errors.length > 0) {
         setError(errors[0]);
@@ -280,19 +302,36 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
 
   const canAddMore = photos.length < maxPhotos;
   const remainingSlots = maxPhotos - photos.length;
-  const lightboxPhoto = lightboxPhotoId
-    ? photos.find((p) => p.id === lightboxPhotoId) ?? null
-    : null;
-  const lightboxUrl = lightboxPhoto ? getPreviewUrl(lightboxPhoto) : null;
+  const lightboxPhotos = useMemo<LightboxPhotoItem[]>(
+    () =>
+      photos
+        .filter((p) => Boolean(previewUrls[p.id]))
+        .map((p) => ({
+          id: p.id,
+          url: previewUrls[p.id],
+          tag: showTagSelector ? p.tag : 'EVIDENCE',
+          tagLabel: showTagSelector
+            ? `${PHOTO_TAG_LABELS[p.tag]} · ${p.sizeKB} KB`
+            : `Evidencia · ${p.sizeKB} KB`,
+          caption: p.caption,
+        })),
+    [photos, previewUrls, showTagSelector]
+  );
+
+  const lightboxIndex = useMemo(() => {
+    if (!lightboxPhotoId) return null;
+    const idx = lightboxPhotos.findIndex((p) => p.id === lightboxPhotoId);
+    return idx >= 0 ? idx : null;
+  }, [lightboxPhotoId, lightboxPhotos]);
 
   return (
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Camera className="h-4 w-4 text-accent" />
-          <label className="text-sm font-medium text-ink">
+          <span className="text-sm font-medium text-ink">
             Evidencia fotográfica
-          </label>
+          </span>
           <span className="measured rounded border border-rule bg-paper-3 px-2 py-0.5 text-xs font-medium text-ink-2">
             {photos.length}/{maxPhotos}
           </span>
@@ -305,82 +344,90 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
 
       {canAddMore && (
         <div className="space-y-3 rounded-card border border-rule bg-paper-3 p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-muted">
-              Etiqueta para captura:
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PHOTO_TAGS.map((tag) => {
-                const active = selectedTag === tag;
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setSelectedTag(tag)}
-                    aria-pressed={active}
-                    className={`min-h-[44px] whitespace-nowrap rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] sm:py-1 ${
-                      active
-                        ? 'border-accent bg-accent text-accent-ink'
-                        : 'border-rule-2 bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
-                    }`}
-                  >
-                    {PHOTO_TAG_LABELS[tag]}
-                  </button>
-                );
-              })}
+          {showTagSelector && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-muted">
+                Etiqueta para captura:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PHOTO_TAGS.map((tag) => {
+                  const active = selectedTag === tag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setSelectedTag(tag)}
+                      aria-pressed={active}
+                      className={`min-h-[44px] whitespace-nowrap rounded-pill border px-3 py-2 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] sm:py-1 ${
+                        active
+                          ? 'border-accent bg-accent text-accent-ink'
+                          : 'border-rule-2 bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink'
+                      }`}
+                    >
+                      {PHOTO_TAG_LABELS[tag]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={(e) => void handleFilesSelected(e, 'camera')}
-            className="hidden"
-          />
-
-          <input
-            ref={galleryInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(e) => void handleFilesSelected(e, 'gallery')}
-            className="hidden"
-          />
+          )}
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              disabled={compressing}
-              onClick={() => cameraInputRef.current?.click()}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-dashed border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-accent hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {compressing ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  <span>Comprimiendo…</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="h-4 w-4 text-accent" />
-                  <span>Tomar foto</span>
-                </>
-              )}
-            </button>
+            <div className="relative">
+              <input
+                id={cameraInputId}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={compressing}
+                onChange={(e) => void handleFilesSelected(e, 'camera')}
+                className="peer sr-only"
+              />
+              <label
+                htmlFor={cameraInputId}
+                aria-disabled={compressing}
+                className={`flex min-h-[48px] w-full cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-dashed border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-accent hover:bg-accent-soft hover:text-accent peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus ${
+                  compressing ? 'pointer-events-none cursor-not-allowed opacity-60' : ''
+                }`}
+              >
+                {compressing ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                    <span>Comprimiendo…</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="h-4 w-4 text-accent" />
+                    <span>Tomar foto</span>
+                  </>
+                )}
+              </label>
+            </div>
 
-            <button
-              type="button"
-              disabled={compressing}
-              onClick={() => galleryInputRef.current?.click()}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-cool hover:bg-cool-soft hover:text-cool disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <ImageIcon className="h-4 w-4 text-cool" />
-              <span>
-                Desde galería{' '}
-                {remainingSlots > 1 ? `(hasta ${remainingSlots})` : ''}
-              </span>
-            </button>
+            <div className="relative">
+              <input
+                id={galleryInputId}
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={compressing}
+                onChange={(e) => void handleFilesSelected(e, 'gallery')}
+                className="peer sr-only"
+              />
+              <label
+                htmlFor={galleryInputId}
+                aria-disabled={compressing}
+                className={`flex min-h-[48px] w-full cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-pill border border-rule-2 bg-paper-2 px-4 py-3 text-sm font-medium text-ink transition-colors duration-micro hover:border-cool hover:bg-cool-soft hover:text-cool peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus ${
+                  compressing ? 'pointer-events-none cursor-not-allowed opacity-60' : ''
+                }`}
+              >
+                <ImageIcon className="h-4 w-4 text-cool" />
+                <span>
+                  Desde galería{' '}
+                  {remainingSlots > 1 ? `(hasta ${remainingSlots})` : ''}
+                </span>
+              </label>
+            </div>
           </div>
         </div>
       )}
@@ -401,13 +448,12 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
         >
           <span>{error}</span>
           {canAddMore && !compressing && (
-            <button
-              type="button"
-              onClick={() => galleryInputRef.current?.click()}
-              className="min-h-[44px] rounded-pill border border-bad/40 bg-paper-2 px-3 py-2 text-xs font-medium text-bad hover:bg-paper-3 sm:min-h-[32px] sm:py-1"
+            <label
+              htmlFor={galleryInputId}
+              className="inline-flex min-h-[44px] cursor-pointer items-center rounded-pill border border-bad/40 bg-paper-2 px-3 py-2 text-xs font-medium text-bad hover:bg-paper-3 sm:min-h-[32px] sm:py-1"
             >
               Abrir galería
-            </button>
+            </label>
           )}
         </div>
       )}
@@ -419,7 +465,9 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
           className="relative z-toast flex items-center justify-between gap-3 rounded-pill border border-rule-2 bg-paper-3 px-3.5 py-2.5 text-xs text-ink"
         >
           <span className="font-medium">
-            Fotografía eliminada ({PHOTO_TAG_LABELS[pendingUndo.photo.tag]}).
+            {showTagSelector
+              ? `Fotografía eliminada (${PHOTO_TAG_LABELS[pendingUndo.photo.tag]}).`
+              : 'Fotografía eliminada.'}
           </span>
           <button
             type="button"
@@ -435,7 +483,7 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
       {photos.length > 0 ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {photos.map((photo, index) => {
-            const previewUrl = getPreviewUrl(photo);
+            const previewUrl = previewUrls[photo.id];
             return (
               <div
                 key={photo.id}
@@ -444,15 +492,20 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
                 <div className="relative aspect-[4/3] bg-paper-3">
                   <button
                     type="button"
-                    onClick={() => setLightboxPhotoId(photo.id)}
+                    onClick={(e) => {
+                      setLightboxReturnFocusEl(e.currentTarget);
+                      setLightboxPhotoId(photo.id);
+                    }}
                     aria-label={`Ampliar evidencia ${index + 1}`}
                     className="group relative block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
                   >
-                    <img
-                      src={previewUrl}
-                      alt={`Evidencia ${index + 1}`}
-                      className="h-full w-full object-cover"
-                    />
+                    {previewUrl && (
+                      <img
+                        src={previewUrl}
+                        alt={`Evidencia ${index + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded border border-rule bg-paper-2 px-1.5 py-0.5 text-[11px] font-medium text-ink opacity-90 transition-opacity duration-micro group-hover:opacity-100">
                       <Maximize2 className="h-3 w-3" />
                       Ver
@@ -460,11 +513,13 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
                   </button>
 
                   <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1.5">
-                    <span
-                      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${TAG_PILL_STYLES[photo.tag]}`}
-                    >
-                      {PHOTO_TAG_LABELS[photo.tag]}
-                    </span>
+                    {showTagSelector && (
+                      <span
+                        className={`rounded border px-2 py-0.5 text-[11px] font-medium ${TAG_PILL_STYLES[photo.tag]}`}
+                      >
+                        {PHOTO_TAG_LABELS[photo.tag]}
+                      </span>
+                    )}
                     <span className="measured rounded border border-rule bg-paper-2 px-1.5 py-0.5 text-[11px] font-medium text-ink">
                       {photo.sizeKB} KB
                     </span>
@@ -482,23 +537,26 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
                 </div>
 
                 <div className="space-y-2 p-2.5">
-                  <select
-                    value={photo.tag}
-                    onChange={(e) => handleTagChange(photo.id, e.target.value as PhotoTag)}
-                    aria-label="Etiqueta de fotografía"
-                    className="field-input sm:min-h-0 sm:py-1.5 sm:text-xs"
-                  >
-                    {PHOTO_TAGS.map((tag) => (
-                      <option key={tag} value={tag}>
-                        {PHOTO_TAG_LABELS[tag]}
-                      </option>
-                    ))}
-                  </select>
+                  {showTagSelector && (
+                    <select
+                      value={photo.tag}
+                      onChange={(e) => handleTagChange(photo.id, e.target.value as PhotoTag)}
+                      aria-label="Etiqueta de fotografía"
+                      className="field-input sm:min-h-0 sm:py-1.5 sm:text-xs"
+                    >
+                      {PHOTO_TAGS.map((tag) => (
+                        <option key={tag} value={tag}>
+                          {PHOTO_TAG_LABELS[tag]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   <input
                     type="text"
                     value={photo.caption}
                     onChange={(e) => handleCaptionChange(photo.id, e.target.value)}
+                    aria-label={`Nota breve para evidencia ${index + 1}`}
                     placeholder="Nota breve (opcional)"
                     maxLength={200}
                     className="field-input sm:min-h-0 sm:py-1.5 sm:text-xs"
@@ -512,61 +570,23 @@ export function CameraCapture({ photos, onChange, maxPhotos = 3 }: CameraCapture
         <div className="flex items-center gap-2.5 rounded-pill border border-rule bg-paper-3 px-3.5 py-3 text-xs text-muted">
           <ImagePlus className="h-4 w-4 shrink-0 text-muted" />
           <span>
-            Agrega de 1 a {maxPhotos} fotos (Antes, Después o Evidencia) para respaldar el servicio.
+            {emptyHint ??
+              `Agrega de 1 a ${maxPhotos} fotos (Antes, Después o Evidencia) para respaldar el servicio.`}
           </span>
         </div>
       )}
 
-      {/* Vista previa ampliada (Lightbox) */}
-      {lightboxPhoto && lightboxUrl && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Vista previa de fotografía"
-          onClick={() => setLightboxPhotoId(null)}
-          className="fixed inset-0 z-modal flex items-center justify-center bg-ink/80 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-card border border-rule-2 bg-paper-2 text-ink"
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-rule px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`rounded border px-2 py-0.5 text-xs font-medium ${TAG_PILL_STYLES[lightboxPhoto.tag]}`}
-                >
-                  {PHOTO_TAG_LABELS[lightboxPhoto.tag]}
-                </span>
-                <span className="measured text-xs text-muted">
-                  {lightboxPhoto.sizeKB} KB
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLightboxPhotoId(null)}
-                aria-label="Cerrar vista previa"
-                className="flex h-11 w-11 items-center justify-center rounded-pill text-muted hover:bg-paper-3 hover:text-ink sm:h-9 sm:w-9"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-1 items-center justify-center overflow-auto bg-paper-3 p-3">
-              <img
-                src={lightboxUrl}
-                alt={lightboxPhoto.caption || 'Vista previa de evidencia'}
-                className="max-h-[70dvh] w-auto max-w-full rounded object-contain"
-              />
-            </div>
-
-            {lightboxPhoto.caption.trim() && (
-              <div className="border-t border-rule px-4 py-2.5 text-xs text-ink-2">
-                {lightboxPhoto.caption}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Vista previa ampliada compartida en Portal con focus trap, Escape capture y zoom (HIGH-10, HIGH-17, MED-13) */}
+      <PhotoLightboxModal
+        photos={lightboxPhotos}
+        activeIndex={lightboxIndex}
+        returnFocusEl={lightboxReturnFocusEl}
+        onClose={() => setLightboxPhotoId(null)}
+        onChangeIndex={(nextIndex) => {
+          const target = lightboxPhotos[nextIndex];
+          if (target) setLightboxPhotoId(target.id);
+        }}
+      />
     </div>
   );
 }

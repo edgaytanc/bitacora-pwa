@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, Mail, Send, X } from 'lucide-react';
+import { CloudOff, Loader2, Mail, Send, X } from 'lucide-react';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface NotifyReportModalProps {
   open: boolean;
   isSending: boolean;
+  isOnline?: boolean;
   clientName: string;
   defaultEmail: string;
   correlative?: number;
@@ -18,6 +20,7 @@ interface NotifyReportModalProps {
 export function NotifyReportModal({
   open,
   isSending,
+  isOnline = true,
   clientName,
   defaultEmail,
   correlative,
@@ -27,6 +30,7 @@ export function NotifyReportModal({
 }: NotifyReportModalProps) {
   const [recipientEmail, setRecipientEmail] = useState(defaultEmail);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef(false);
 
@@ -40,30 +44,13 @@ export function NotifyReportModal({
     wasOpenRef.current = open;
   }, [open, defaultEmail]);
 
-  // Bloqueo de scroll del body y foco inicial al abrir
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const rafId = window.requestAnimationFrame(() => {
-      emailInputRef.current?.focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSending) {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, isSending, onCancel]);
+  useDialogA11y({
+    open,
+    containerRef: modalCardRef,
+    initialFocusRef: emailInputRef,
+    escapeDisabled: isSending,
+    onEscape: onCancel,
+  });
 
   if (!open) return null;
 
@@ -71,7 +58,7 @@ export function NotifyReportModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (isSending) return;
+    if (isSending || !isOnline) return;
     const trimmed = recipientEmail.trim();
     if (!trimmed) {
       setValidationError('Ingresa un correo electrónico destinatario para enviar el reporte.');
@@ -95,11 +82,13 @@ export function NotifyReportModal({
       onClick={() => {
         if (!isSending) onCancel();
       }}
-      className="fixed inset-0 z-modal flex items-center justify-center bg-ink/40 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-[1px]"
     >
       <div
+        ref={modalCardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink"
+        className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -120,7 +109,7 @@ export function NotifyReportModal({
             disabled={isSending}
             onClick={onCancel}
             aria-label="Cancelar envío de reporte"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-9 sm:w-9"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-muted transition-colors duration-micro hover:bg-paper-3 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus lg:h-9 lg:w-9"
           >
             <X className="h-4 w-4" />
           </button>
@@ -132,6 +121,18 @@ export function NotifyReportModal({
               ? 'Se enviará el Acta PDF adjunta al correo de contacto del cliente. Puedes confirmarlo o ingresar una dirección alternativa.'
               : 'No se encontró un correo registrado para este cliente en el caché local. Ingresa la dirección de destino para enviar el Acta PDF.'}
           </p>
+
+          {!isOnline && (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-pill border border-accent/50 bg-accent-soft px-3.5 py-2.5 text-xs font-medium text-ink"
+            >
+              <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+              <span>
+                Sin conexión a internet. Reconéctate para enviar el Acta PDF por correo.
+              </span>
+            </div>
+          )}
 
           <div>
             <label
@@ -188,7 +189,7 @@ export function NotifyReportModal({
             </button>
             <button
               type="submit"
-              disabled={isSending}
+              disabled={isSending || !isOnline}
               className="btn-primary"
             >
               {isSending ? (

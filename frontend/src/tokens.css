@@ -16,7 +16,8 @@
   --color-ink-2: oklch(34% 0.010 250);
   --color-muted: oklch(46% 0.012 250);
   --color-rule: oklch(86% 0.010 250);
-  --color-rule-2: oklch(72% 0.012 250);
+  --color-rule-2: oklch(62% 0.012 250);
+  --color-scrim: oklch(14% 0.010 250);
   --color-accent: oklch(52% 0.14 70);
   --color-accent-ink: oklch(98% 0.005 80);
   --color-accent-soft: oklch(93% 0.035 75);
@@ -61,7 +62,8 @@
   --color-ink-2: oklch(83% 0.008 250);
   --color-muted: oklch(71% 0.010 250);
   --color-rule: oklch(31% 0.010 250);
-  --color-rule-2: oklch(42% 0.012 250);
+  --color-rule-2: oklch(52% 0.012 250);
+  --color-scrim: oklch(6% 0.008 250);
   --color-accent: oklch(82% 0.15 80);
   --color-accent-ink: oklch(18% 0.04 75);
   --color-accent-soft: oklch(29% 0.05 80);

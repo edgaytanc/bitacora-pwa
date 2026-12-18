@@ -56,6 +56,7 @@ export function UsersFiltersBar({
             [
               { id: 'ALL', label: 'Todos los roles', count: counts.total },
               { id: 'TECHNICIAN', label: 'Técnicos', count: counts.technicians },
+              { id: 'RECEPTION', label: 'Recepción', count: counts.reception },
               { id: 'ADMIN', label: 'Administradores', count: counts.admins },
             ] as const
           ).map((tab) => {
@@ -73,7 +74,7 @@ export function UsersFiltersBar({
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className="measured text-xs opacity-80">{tab.count}</span>
+                <span className="measured text-xs">{tab.count}</span>
               </button>
             );
           })}
@@ -101,7 +102,7 @@ export function UsersFiltersBar({
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className="measured text-xs opacity-80">{tab.count}</span>
+                <span className="measured text-xs">{tab.count}</span>
               </button>
             );
           })}

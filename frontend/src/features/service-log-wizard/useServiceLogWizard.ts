@@ -15,6 +15,7 @@ import {
 import { useSync } from '../../context/SyncContext';
 import { useAuth } from '../../context/AuthContext';
 import { extractApiError, isAbortError } from '../../services/api';
+import { markAssignmentInProgressOfflineFirst } from '../../utils/assignmentStatus';
 import {
   DEFAULT_CHECKLIST_ITEMS,
   type ChecklistItem,
@@ -71,7 +72,8 @@ export function useServiceLogWizard() {
   const routeLocation = useLocation();
   const [searchParams] = useSearchParams();
   const { user, isAdmin } = useAuth();
-  const { isOnline, syncNow, refreshClients, refreshAssignments } = useSync();
+  const { isOnline, syncNow, refreshClients, refreshAssignments, syncSingleAssignment } =
+    useSync();
 
   const stateAssignment =
     (routeLocation.state as { assignment?: LocalServiceAssignment } | null)?.assignment ?? null;
@@ -115,9 +117,11 @@ export function useServiceLogWizard() {
       ? all
       : all.filter((item) => !user?.id || item.technicianId === user.id);
     return filtered.sort((a, b) => {
-      const aDate = a.scheduledFor || a.updatedAt;
-      const bDate = b.scheduledFor || b.updatedAt;
-      return aDate.localeCompare(bDate);
+      const aMs = Date.parse(a.scheduledFor || a.updatedAt);
+      const bMs = Date.parse(b.scheduledFor || b.updatedAt);
+      const safeA = Number.isFinite(aMs) ? aMs : Number.POSITIVE_INFINITY;
+      const safeB = Number.isFinite(bMs) ? bMs : Number.POSITIVE_INFINITY;
+      return safeA - safeB;
     });
   }, [isAdmin, user?.id], []);
 
@@ -243,15 +247,112 @@ export function useServiceLogWizard() {
       setManualAssignment(assignment);
       markDirty();
       applyAssignmentPrefill(assignment, clients);
+
+      const nextKey = `assignment:${assignment.id}`;
+      const matchedClient =
+        clients.find((c) => c.id === assignment.clientId) ??
+        ({
+          id: assignment.clientId,
+          organization: assignment.organization,
+          name: assignment.clientName,
+          contactName: assignment.clientContactName,
+          contactEmail: '',
+          phone: assignment.clientPhone,
+          address: assignment.clientAddress,
+          isActive: true,
+          updatedAt: assignment.updatedAt,
+        } satisfies LocalClient);
+      const loc = assignment.equipmentInfo?.location || assignment.locationNotes || '';
+
+      void (async () => {
+        const updatedAssignment = await markAssignmentInProgressOfflineFirst(assignment, {
+          isOnline,
+          syncSingleAssignment,
+        }).catch(() => assignment);
+
+        const baseDraft =
+          latestDraftPayloadRef.current ?? (await getServiceLogDraft(draftKey).catch(() => undefined));
+        const migratedDraft: LocalServiceLogDraft = {
+          key: nextKey,
+          step: baseDraft?.step ?? step,
+          startedAt: baseDraft?.startedAt ?? startedAt,
+          assignmentId: updatedAssignment.id,
+          selectedClient: matchedClient,
+          brand: updatedAssignment.equipmentInfo?.brand || '',
+          model: updatedAssignment.equipmentInfo?.model || '',
+          serial: updatedAssignment.equipmentInfo?.serial || '',
+          assetTag: updatedAssignment.equipmentInfo?.asset_tag || '',
+          location: loc,
+          serviceType: updatedAssignment.serviceType,
+          checklist: baseDraft?.checklist ?? serializeChecklist(checklist),
+          findings: baseDraft?.findings ?? findings,
+          workDone: baseDraft?.workDone ?? workDone,
+          photos: baseDraft?.photos ?? photos,
+          signedByName: baseDraft?.signedByName || updatedAssignment.clientContactName || '',
+          signatureBlob: baseDraft?.signatureBlob ?? signatureBlob,
+          updatedAt: new Date().toISOString(),
+        };
+
+        await db
+          .transaction('rw', db.serviceLogDrafts, async () => {
+            if (draftKey !== nextKey) {
+              await db.serviceLogDrafts.delete(draftKey);
+            }
+            await db.serviceLogDrafts.put(migratedDraft);
+          })
+          .catch(() => {});
+
+        navigate(`/new?assignment=${encodeURIComponent(updatedAssignment.id)}`, {
+          replace: true,
+          state: { assignment: updatedAssignment },
+        });
+      })();
     },
-    [applyAssignmentPrefill, clients, markDirty]
+    [
+      applyAssignmentPrefill,
+      checklist,
+      clients,
+      draftKey,
+      findings,
+      isOnline,
+      markDirty,
+      navigate,
+      photos,
+      signatureBlob,
+      startedAt,
+      step,
+      syncSingleAssignment,
+      workDone,
+    ]
   );
 
   const unlinkManualAssignment = useCallback(() => {
+    const previousKey = draftKey;
     setManualAssignment(null);
     prefilledAssignmentIdRef.current = null;
     markDirty();
-  }, [markDirty]);
+    if (previousKey !== 'new') {
+      void (async () => {
+        const currentDraft =
+          latestDraftPayloadRef.current ??
+          (await getServiceLogDraft(previousKey).catch(() => undefined));
+        await db
+          .transaction('rw', db.serviceLogDrafts, async () => {
+            await db.serviceLogDrafts.delete(previousKey);
+            if (currentDraft) {
+              await db.serviceLogDrafts.put({
+                ...currentDraft,
+                key: 'new',
+                assignmentId: null,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+          })
+          .catch(() => {});
+        navigate('/new', { replace: true });
+      })();
+    }
+  }, [draftKey, markDirty, navigate]);
 
   // Sincronizar asignaciones y reintentar deep-link ?assignment=<id> (A-04)
   const handleRetryAssignmentSync = useCallback(async () => {
@@ -313,7 +414,23 @@ export function useServiceLogWizard() {
     setDraftLoaded(false);
     setDraftRestoredAt(null);
 
-    void getServiceLogDraft(draftKey)
+    void (async () => {
+      let draft = await getServiceLogDraft(draftKey);
+      // Fallback para borradores heredados guardados bajo 'new' con assignmentId coincidente (CRIT-05)
+      if (!draft && assignmentParam) {
+        const legacyNew = await getServiceLogDraft('new');
+        if (legacyNew && legacyNew.assignmentId === assignmentParam) {
+          draft = { ...legacyNew, key: draftKey };
+          await db
+            .transaction('rw', db.serviceLogDrafts, async () => {
+              await db.serviceLogDrafts.put(draft!);
+              await db.serviceLogDrafts.delete('new');
+            })
+            .catch(() => {});
+        }
+      }
+      return draft;
+    })()
       .then(async (draft) => {
         if (cancelled) return;
         if (draft) {
@@ -859,6 +976,12 @@ export function useServiceLogWizard() {
             });
           }
           await db.serviceLogDrafts.delete(draftKey);
+          if (linkedAssignment) {
+            const legacyNewDraft = await db.serviceLogDrafts.get('new');
+            if (legacyNewDraft && legacyNewDraft.assignmentId === linkedAssignment.id) {
+              await db.serviceLogDrafts.delete('new');
+            }
+          }
         }
       );
 

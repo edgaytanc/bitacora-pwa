@@ -1,6 +1,7 @@
 import { Plus, RefreshCw } from 'lucide-react';
 
 interface ClientsHeaderProps {
+  isAdmin: boolean;
   isOnline: boolean;
   refreshing: boolean;
   onRefresh: () => void;
@@ -8,6 +9,7 @@ interface ClientsHeaderProps {
 }
 
 export function ClientsHeader({
+  isAdmin,
   isOnline,
   refreshing,
   onRefresh,
@@ -18,15 +20,18 @@ export function ClientsHeader({
       <div>
         <div className="flex items-center gap-2.5">
           <h1 className="max-w-none text-2xl font-medium tracking-[-0.03em] text-ink">
-            Gestión de Clientes
+            {isAdmin ? 'Gestión de Clientes' : 'Directorio de Clientes'}
           </h1>
-          <span className="inline-flex items-center rounded-pill border border-accent/30 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
-            Admin
-          </span>
+          {isAdmin && (
+            <span className="inline-flex items-center rounded-pill border border-accent/30 bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent lg:hidden">
+              Admin
+            </span>
+          )}
         </div>
         <p className="mt-1 text-sm text-muted">
-          Administra el directorio de clientes de tu organización. Los cambios se sincronizan en
-          IndexedDB para uso offline.
+          {isAdmin
+            ? 'Administra el directorio de clientes para servicio en sitio y taller. Los cambios se sincronizan para uso offline.'
+            : 'Consulta, registra y actualiza clientes activos para recepción en taller y atención técnica.'}
         </p>
       </div>
 

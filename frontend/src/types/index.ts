@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'TECHNICIAN';
+export type UserRole = 'ADMIN' | 'TECHNICIAN' | 'RECEPTION';
 
 export interface Organization {
   id: string;
@@ -12,6 +12,16 @@ export interface Organization {
   created_at: string;
 }
 
+export interface UpdateOrganizationPayload {
+  name?: string;
+  tax_id?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  logo?: File | null;
+  remove_logo?: boolean;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -19,6 +29,7 @@ export interface User {
   first_name: string;
   last_name: string;
   role: UserRole;
+  is_superuser?: boolean;
   organization: Organization | null;
 }
 
@@ -301,6 +312,7 @@ export const ASSIGNMENT_STATUS_LABELS: Record<AssignmentStatus, string> = {
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: 'Administrador',
   TECHNICIAN: 'Técnico',
+  RECEPTION: 'Recepción',
 };
 
 export const DEFAULT_CHECKLIST_ITEMS: ChecklistItem[] = [

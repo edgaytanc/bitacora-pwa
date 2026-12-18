@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
 import { useSync } from '../context/SyncContext';
 import { useAuth } from '../context/AuthContext';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useLogDetail } from '../hooks/useLogDetail';
 import { useLogDetailActions } from '../hooks/useLogDetailActions';
 import type { SignaturePadHandle } from '../components/SignaturePad';
@@ -138,6 +141,32 @@ export function LogDetailPage() {
       showSignPanel &&
       (Boolean(newSignatureBlob) || newSignedByName.trim() !== (log.signedByName || '').trim())
   );
+
+  const hasUnsavedWork = (isEditDirty || hasUnsavedSignature) && !actions.updatingLog;
+  const blockerDialogRef = useRef<HTMLDivElement | null>(null);
+  const keepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      hasUnsavedWork && currentLocation.pathname !== nextLocation.pathname
+  );
+
+  useDialogA11y({
+    open: blocker.state === 'blocked',
+    containerRef: blockerDialogRef,
+    initialFocusRef: keepEditingBtnRef,
+    onEscape: () => blocker.reset?.(),
+  });
+
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedWork]);
 
   const activateEditPanel = useCallback(() => {
     if (!log) return;
@@ -447,6 +476,7 @@ export function LogDetailPage() {
       <NotifyReportModal
         open={notifyModalOpen}
         isSending={actions.sendingEmail}
+        isOnline={isOnline}
         clientName={log.clientName}
         defaultEmail={clientContactEmail}
         correlative={log.correlative}
@@ -457,6 +487,64 @@ export function LogDetailPage() {
         }}
         onConfirm={(email) => void handleConfirmNotify(email)}
       />
+
+      {/* Modal de confirmación por edición o firma sin guardar (MED-12) */}
+      {blocker.state === 'blocked' &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="log-unsaved-changes-title"
+            onClick={() => blocker.reset?.()}
+            className="fixed inset-0 z-modal flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-[1px]"
+          >
+            <div
+              ref={blockerDialogRef}
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-card border border-rule-2 bg-paper-2 p-5 text-ink focus:outline-none"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pill border border-accent/40 bg-accent-soft text-accent">
+                  <AlertTriangle className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2
+                    id="log-unsaved-changes-title"
+                    className="max-w-none text-base font-medium text-ink"
+                  >
+                    Tienes cambios sin guardar
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                    {hasUnsavedSignature
+                      ? 'Tienes una firma diferida sin guardar en esta bitácora. Si sales ahora, deberás recabarla nuevamente.'
+                      : 'Tienes ediciones pendientes en el diagnóstico o trabajo realizado. Si sales ahora, esos cambios se perderán.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-rule pt-4">
+                <button
+                  ref={keepEditingBtnRef}
+                  type="button"
+                  onClick={() => blocker.reset?.()}
+                  className="btn-primary"
+                >
+                  Seguir aquí
+                </button>
+                <button
+                  type="button"
+                  onClick={() => blocker.proceed?.()}
+                  className="btn-secondary"
+                >
+                  Salir sin guardar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

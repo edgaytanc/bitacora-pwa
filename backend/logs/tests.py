@@ -10,7 +10,7 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from logs.models import Client, Organization, ServiceAssignment, ServiceLog, User
+from logs.models import Client, Organization, ServiceAssignment, ServiceLog, ServicePhoto, User
 
 
 def make_test_image(name="test.png", fmt="PNG"):
@@ -730,3 +730,692 @@ class BitacoraAPITests(APITestCase):
         self.assertEqual(r_log_retry.status_code, status.HTTP_200_OK)
         assignment_obj = ServiceAssignment.objects.get(pk=assignment_id)
         self.assertEqual(assignment_obj.status, ServiceAssignment.Status.COMPLETED)
+
+    def test_reception_role_permissions_and_technician_exclusion(self):
+        # 1. ADMIN crea un usuario con rol RECEPTION y lo filtra en /api/v1/users/?role=RECEPTION
+        self.authenticate("admin_a")
+        r_create_user = self.client.post(
+            "/api/v1/users/",
+            {
+                "username": "recepcion_a",
+                "password": "Password123!",
+                "first_name": "Sofía",
+                "last_name": "Mostrador",
+                "email": "sofia@orgalpha.demo",
+                "role": User.Role.RECEPTION,
+            },
+            format="json",
+        )
+        self.assertEqual(r_create_user.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(r_create_user.data["role"], User.Role.RECEPTION)
+        reception_id = r_create_user.data["id"]
+
+        r_filter_users = self.client.get("/api/v1/users/?role=RECEPTION")
+        self.assertEqual(r_filter_users.status_code, status.HTTP_200_OK)
+        self.assertEqual([u["username"] for u in r_filter_users.data], ["recepcion_a"])
+
+        # 2. RECEPTION queda excluido de /api/v1/technicians/ para ADMIN
+        r_techs_admin = self.client.get("/api/v1/technicians/")
+        self.assertEqual(r_techs_admin.status_code, status.HTTP_200_OK)
+        admin_tech_usernames = {u["username"] for u in r_techs_admin.data}
+        self.assertEqual(admin_tech_usernames, {"admin_a", "tech_a", "tech_a2"})
+        self.assertNotIn("recepcion_a", admin_tech_usernames)
+
+        # ADMIN no puede asignar un servicio de campo a un usuario RECEPTION
+        r_bad_assign = self.client.post(
+            "/api/v1/assignments/",
+            {
+                "client": str(self.client_a.id),
+                "technician": reception_id,
+                "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                "title": "Intento asignar a recepción",
+            },
+            format="json",
+        )
+        self.assertEqual(r_bad_assign.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Crear bitácora existente para probar restricciones de reports/logs
+        existing_log = ServiceLog.objects.create(
+            organization=self.org_a,
+            client=self.client_a,
+            technician=self.tech_a,
+            findings="Revisión en campo",
+            started_at=timezone.now(),
+        )
+
+        # 3. Autenticar como RECEPTION y validar matriz completa de permisos
+        self.authenticate("recepcion_a", password="Password123!")
+
+        # Puede listar técnicos asignables (excluyendo RECEPTION) para el módulo de taller
+        r_techs_rec = self.client.get("/api/v1/technicians/")
+        self.assertEqual(r_techs_rec.status_code, status.HTTP_200_OK)
+        rec_tech_usernames = {u["username"] for u in r_techs_rec.data}
+        self.assertEqual(rec_tech_usernames, {"admin_a", "tech_a", "tech_a2"})
+        self.assertNotIn("recepcion_a", rec_tech_usernames)
+
+        # Clientes: listar, ver, crear (201) y editar (200) dentro de su organización
+        r_clients_list = self.client.get("/api/v1/clients/")
+        self.assertEqual(r_clients_list.status_code, status.HTTP_200_OK)
+        self.assertEqual([c["name"] for c in r_clients_list.data["results"]], ["Cliente Alpha"])
+
+        r_client_create = self.client.post(
+            "/api/v1/clients/",
+            {
+                "name": "Cliente Mostrador S.A.",
+                "contact_name": "Jorge Pérez",
+                "phone": "+502 5555 1234",
+            },
+            format="json",
+        )
+        self.assertEqual(r_client_create.status_code, status.HTTP_201_CREATED)
+        created_client_id = r_client_create.data["id"]
+
+        r_client_patch = self.client.patch(
+            f"/api/v1/clients/{created_client_id}/",
+            {"phone": "+502 5555 9999", "is_active": True},
+            format="json",
+        )
+        self.assertEqual(r_client_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_client_patch.data["phone"], "+502 5555 9999")
+
+        # Clientes: NO puede desactivar ni eliminar (403)
+        r_client_deactivate = self.client.patch(
+            f"/api/v1/clients/{created_client_id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(r_client_deactivate.status_code, status.HTTP_403_FORBIDDEN)
+
+        r_client_delete = self.client.delete(f"/api/v1/clients/{created_client_id}/")
+        self.assertEqual(r_client_delete.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Usuarios: 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/users/").status_code, status.HTTP_403_FORBIDDEN
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/users/",
+                {
+                    "username": "otro_user",
+                    "password": "Password123!",
+                    "role": User.Role.TECHNICIAN,
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Bitácoras de campo: 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/service-logs/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/service-logs/",
+                {
+                    "client": str(self.client_a.id),
+                    "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                    "findings": "Intento desde recepción",
+                    "started_at": timezone.now().isoformat(),
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Asignaciones de campo: 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/assignments/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/assignments/",
+                {
+                    "client": str(self.client_a.id),
+                    "technician": str(self.tech_a.id),
+                    "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                    "title": "Intento desde recepción",
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Reportes (ejecutivo y endpoints de bitácoras): 403 Forbidden
+        self.assertEqual(
+            self.client.get("/api/v1/reports/executive/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/reports/service-logs/{existing_log.id}/pdf/"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/reports/service-logs/{existing_log.id}/notify/",
+                {},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_organization_get_and_patch_permissions_logo_and_pdf_propagation(self):
+        from django.template.loader import render_to_string
+        from workshop.models import WorkshopOrder
+        from workshop.pdf import render_workshop_order_pdf
+        from workshop.pdf_config import get_workshop_company_info
+        from reports.tasks import render_executive_report_pdf, render_service_log_pdf
+
+        reception_a = User.objects.create_user(
+            username="reception_org_a",
+            password="password123",
+            first_name="Sofía",
+            last_name="Recepción",
+            organization=self.org_a,
+            role=User.Role.RECEPTION,
+        )
+
+        # 1. Sin autenticación -> 401
+        self.client.credentials()
+        self.assertEqual(
+            self.client.get("/api/v1/organization/").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.assertEqual(
+            self.client.get("/api/organization/").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+        # 2. GET permitido para ADMIN, TECHNICIAN y RECEPTION (aislado a su organización)
+        for username in ("admin_a", "tech_a", "reception_org_a"):
+            self.authenticate(username)
+            resp = self.client.get("/api/v1/organization/")
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(resp.data["id"], str(self.org_a.id))
+            self.assertEqual(resp.data["name"], "Org Alpha")
+
+            alias_resp = self.client.get("/api/organization/")
+            self.assertEqual(alias_resp.status_code, status.HTTP_200_OK)
+            self.assertEqual(alias_resp.data["id"], str(self.org_a.id))
+
+        # 3. PATCH rechazado con 403 Forbidden para TECHNICIAN y RECEPTION
+        for username in ("tech_a", "reception_org_a"):
+            self.authenticate(username)
+            resp = self.client.patch(
+                "/api/v1/organization/",
+                {"name": "Intento No Autorizado"},
+                format="json",
+            )
+            self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+            alias_resp = self.client.patch(
+                "/api/organization/",
+                {"name": "Intento Alias No Autorizado"},
+                format="json",
+            )
+            self.assertEqual(alias_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 4. ADMIN actualiza datos de empresa y sube logotipo PNG vía multipart
+        self.authenticate("admin_a")
+        patch_resp = self.client.patch(
+            "/api/v1/organization/",
+            {
+                "name": "TRAZIX Servicios Integrales S.A.",
+                "tax_id": "TSI-998877-K",
+                "address": "Zona 10, Edificio Torre Futura Nivel 5",
+                "phone": "+502 2200-1122",
+                "email": "operaciones@trazix.demo",
+                "logo": make_test_image("company_logo.png", fmt="PNG"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_resp.data["name"], "TRAZIX Servicios Integrales S.A.")
+        self.assertEqual(patch_resp.data["tax_id"], "TSI-998877-K")
+        self.assertEqual(
+            patch_resp.data["address"], "Zona 10, Edificio Torre Futura Nivel 5"
+        )
+        self.assertEqual(patch_resp.data["phone"], "+502 2200-1122")
+        self.assertEqual(patch_resp.data["email"], "operaciones@trazix.demo")
+        self.assertTrue(
+            str(patch_resp.data["logo"]).startswith("http://testserver/media/")
+        )
+
+        # Verificar aislamiento multi-tenant: org_b no cambia
+        self.org_b.refresh_from_db()
+        self.assertEqual(self.org_b.name, "Org Beta")
+
+        # Verificar que /api/v1/auth/me/ refleja los cambios y URL absoluta del logo
+        me_resp = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(me_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            me_resp.data["organization"]["name"], "TRAZIX Servicios Integrales S.A."
+        )
+        self.assertEqual(
+            me_resp.data["organization"]["address"],
+            "Zona 10, Edificio Torre Futura Nivel 5",
+        )
+        self.assertEqual(me_resp.data["organization"]["phone"], "+502 2200-1122")
+        self.assertEqual(
+            me_resp.data["organization"]["email"], "operaciones@trazix.demo"
+        )
+        self.assertEqual(me_resp.data["organization"]["logo"], patch_resp.data["logo"])
+
+        # 5. Validación de formatos: rechaza archivo inválido y SVG malicioso; acepta SVG limpio
+        bad_txt = SimpleUploadedFile(
+            "malo.txt", b"no es una imagen", content_type="text/plain"
+        )
+        r_bad_txt = self.client.patch(
+            "/api/v1/organization/", {"logo": bad_txt}, format="multipart"
+        )
+        self.assertEqual(r_bad_txt.status_code, status.HTTP_400_BAD_REQUEST)
+
+        unsafe_svg = SimpleUploadedFile(
+            "xss.svg",
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            content_type="image/svg+xml",
+        )
+        r_unsafe_svg = self.client.patch(
+            "/api/v1/organization/", {"logo": unsafe_svg}, format="multipart"
+        )
+        self.assertEqual(r_unsafe_svg.status_code, status.HTTP_400_BAD_REQUEST)
+
+        clean_svg = SimpleUploadedFile(
+            "brand.svg",
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#0f172a"/></svg>',
+            content_type="image/svg+xml",
+        )
+        r_clean_svg = self.client.patch(
+            "/api/v1/organization/", {"logo": clean_svg}, format="multipart"
+        )
+        self.assertEqual(r_clean_svg.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Imagen raster válida (PNG) se acepta y se re-codifica con Pillow
+        valid_png = make_test_image("brand_clean.png")
+        r_valid_png = self.client.patch(
+            "/api/v1/organization/", {"logo": valid_png}, format="multipart"
+        )
+        self.assertEqual(r_valid_png.status_code, status.HTTP_200_OK)
+        self.assertTrue(str(r_valid_png.data["logo"]).endswith(".png"))
+
+        # 6. Propagación a pdf_config (prioridad de Organization sobre defaults/settings) y a los 3 PDFs
+        self.org_a.refresh_from_db()
+        with override_settings(
+            WORKSHOP_PDF_COMPANY={
+                "name": "Default Static Name",
+                "phone": "+000 0000",
+                "website": "https://fallback.trazix.demo",
+            }
+        ):
+            company_info = get_workshop_company_info(self.org_a)
+            self.assertEqual(company_info["name"], "TRAZIX Servicios Integrales S.A.")
+            self.assertEqual(company_info["phone"], "+502 2200-1122")
+            self.assertEqual(company_info["email"], "operaciones@trazix.demo")
+            self.assertEqual(
+                company_info["address"], "Zona 10, Edificio Torre Futura Nivel 5"
+            )
+            # Website no existe en Organization -> usa fallback de settings
+            self.assertEqual(company_info["website"], "https://fallback.trazix.demo")
+
+        # Renderizado real de los 3 PDFs con datos y logo SVG de la organización
+        log = ServiceLog.objects.create(
+            organization=self.org_a,
+            client=self.client_a,
+            technician=self.tech_a,
+            findings="Verificación de branding en PDF",
+            started_at=timezone.now(),
+        )
+        service_pdf = render_service_log_pdf(log)
+        self.assertTrue(service_pdf.startswith(b"%PDF-"))
+
+        service_html = render_to_string(
+            "reports/service_log_pdf.html",
+            {
+                "log": log,
+                "org": self.org_a,
+                "client": self.client_a,
+                "technician_name": "Carlos Uno",
+                "org_logo_uri": "file:///logo.svg",
+                "generated_at": timezone.now(),
+            },
+        )
+        self.assertIn("TRAZIX Servicios Integrales S.A.", service_html)
+        self.assertIn("Zona 10, Edificio Torre Futura Nivel 5", service_html)
+        self.assertIn("+502 2200-1122", service_html)
+        self.assertIn("operaciones@trazix.demo", service_html)
+        self.assertIn("TRAZIX", service_html)
+
+        exec_pdf = render_executive_report_pdf(
+            organization=self.org_a,
+            report_data={
+                "summary": {
+                    "total_logs": 1,
+                    "closed_or_signed": 0,
+                    "open_or_pending": 1,
+                    "draft_count": 0,
+                    "synced_count": 1,
+                    "completion_rate": 0.0,
+                    "active_clients_count": 1,
+                    "clients_served_count": 1,
+                    "technicians_active_count": 1,
+                },
+                "by_service_type": [],
+                "by_technician": [],
+                "by_client": [],
+            },
+            logs=[log],
+            filters_summary="Todos",
+        )
+        self.assertTrue(exec_pdf.startswith(b"%PDF-"))
+
+        order = WorkshopOrder.objects.create(
+            organization=self.org_a,
+            client=self.client_a,
+            created_by=self.admin_a,
+            assigned_technician=self.tech_a,
+            device_model="ThinkPad X1",
+            reported_fault="No enciende",
+        )
+        workshop_pdf = render_workshop_order_pdf(order)
+        self.assertTrue(workshop_pdf.startswith(b"%PDF-"))
+
+        # 7. Eliminación del logotipo vía remove_logo=true
+        remove_resp = self.client.patch(
+            "/api/v1/organization/",
+            {"remove_logo": True},
+            format="multipart",
+        )
+        self.assertEqual(remove_resp.status_code, status.HTTP_200_OK)
+        self.assertIsNone(remove_resp.data["logo"])
+        self.org_a.refresh_from_db()
+        self.assertFalse(bool(self.org_a.logo))
+
+    def test_phase1_security_webhook_ssrf_and_visibility(self):
+        """HIGH-18: webhook_url oculto para no-admin y en /auth/me/, y bloqueado ante IPs privadas/locales."""
+        User.objects.create_user(
+            username="recep_a_sec",
+            password="password123",
+            organization=self.org_a,
+            role=User.Role.RECEPTION,
+        )
+        self.org_a.webhook_url = "https://hooks.trazix.example/secret-token"
+        self.org_a.save(update_fields=["webhook_url"])
+
+        # En /auth/me/ nunca se expone webhook_url (ni para ADMIN ni para otros roles)
+        self.authenticate("admin_a")
+        me_admin = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(me_admin.status_code, status.HTTP_200_OK)
+        self.assertNotIn("webhook_url", me_admin.data["organization"])
+
+        # En GET /api/v1/organization/ solo ADMIN lo ve
+        org_admin_resp = self.client.get("/api/v1/organization/")
+        self.assertEqual(org_admin_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            org_admin_resp.data.get("webhook_url"),
+            "https://hooks.trazix.example/secret-token",
+        )
+
+        self.authenticate("tech_a")
+        org_tech_resp = self.client.get("/api/v1/organization/")
+        self.assertEqual(org_tech_resp.status_code, status.HTTP_200_OK)
+        self.assertNotIn("webhook_url", org_tech_resp.data)
+
+        self.authenticate("recep_a_sec")
+        org_recep_resp = self.client.get("/api/v1/organization/")
+        self.assertEqual(org_recep_resp.status_code, status.HTTP_200_OK)
+        self.assertNotIn("webhook_url", org_recep_resp.data)
+
+        # Bloqueo SSRF en PATCH /api/v1/organization/
+        self.authenticate("admin_a")
+        unsafe_urls = [
+            "http://127.0.0.1:8000/internal",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.5/hook",
+            "https://192.168.1.10/hook",
+            "http://localhost/hook",
+            "http://redis:6379/",
+            "http://db:5432/",
+        ]
+        for bad_url in unsafe_urls:
+            resp = self.client.patch(
+                "/api/v1/organization/", {"webhook_url": bad_url}, format="json"
+            )
+            self.assertEqual(
+                resp.status_code,
+                status.HTTP_400_BAD_REQUEST,
+                f"URL SSRF debió rechazarse: {bad_url}",
+            )
+
+        # En producción (DEBUG=False) rechaza http:// aunque sea dominio público
+        with override_settings(DEBUG=False):
+            r_http = self.client.patch(
+                "/api/v1/organization/",
+                {"webhook_url": "http://hooks.trazix.example/notify"},
+                format="json",
+            )
+            self.assertEqual(r_http.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_phase1_weasyprint_url_fetcher_restricts_to_media_root(self):
+        """CRIT-07: safe_weasyprint_url_fetcher bloquea file:// fuera de MEDIA_ROOT y URLs externas."""
+        from core.security import safe_weasyprint_url_fetcher
+
+        with self.assertRaises(ValueError):
+            safe_weasyprint_url_fetcher("file:///etc/passwd")
+        with self.assertRaises(ValueError):
+            safe_weasyprint_url_fetcher("http://127.0.0.1:8000/api/health/")
+        with self.assertRaises(ValueError):
+            safe_weasyprint_url_fetcher("https://evil.example/payload.png")
+        with self.assertRaises(ValueError):
+            safe_weasyprint_url_fetcher("data:text/html,<script>alert(1)</script>")
+
+        # Permite data:image/png;base64,...
+        data_res = safe_weasyprint_url_fetcher(
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        self.assertIsNotNone(data_res)
+
+    def test_phase1_password_validators_jwt_logout_and_revocation(self):
+        """HIGH-19 y MED-06: AUTH_PASSWORD_VALIDATORS, /auth/logout/ y revocación al desactivar/resetear."""
+        self.authenticate("admin_a")
+
+        # Contraseñas débiles rechazadas en creación
+        r_weak_num = self.client.post(
+            "/api/v1/users/",
+            {
+                "username": "weak_user_1",
+                "first_name": "Test",
+                "last_name": "Weak",
+                "role": User.Role.TECHNICIAN,
+                "password": "12345678",
+            },
+            format="json",
+        )
+        self.assertEqual(r_weak_num.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password", r_weak_num.data)
+
+        r_weak_common = self.client.post(
+            "/api/v1/users/",
+            {
+                "username": "weak_user_2",
+                "first_name": "Test",
+                "last_name": "Weak",
+                "role": User.Role.TECHNICIAN,
+                "password": "password",
+            },
+            format="json",
+        )
+        self.assertEqual(r_weak_common.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Contraseña débil rechazada en reset-password
+        r_weak_reset = self.client.post(
+            f"/api/v1/users/{self.tech_a.id}/reset-password/",
+            {"password": "12345678"},
+            format="json",
+        )
+        self.assertEqual(r_weak_reset.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Login + /auth/logout/ revoca refresh token
+        login_resp = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "tech_a", "password": "password123"},
+            format="json",
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_200_OK)
+        tech_access = login_resp.data["access"]
+        tech_refresh = login_resp.data["refresh"]
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tech_access}")
+        logout_resp = self.client.post(
+            "/api/v1/auth/logout/", {"refresh": tech_refresh}, format="json"
+        )
+        self.assertEqual(logout_resp.status_code, status.HTTP_200_OK)
+
+        # El refresh token revocado ya no puede renovarse
+        refresh_after_logout = self.client.post(
+            "/api/v1/auth/refresh/", {"refresh": tech_refresh}, format="json"
+        )
+        self.assertEqual(refresh_after_logout.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Nuevo login y revocación al ejecutar reset-password
+        login2 = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "tech_a", "password": "password123"},
+            format="json",
+        )
+        refresh_before_reset = login2.data["refresh"]
+
+        self.authenticate("admin_a")
+        reset_ok = self.client.post(
+            f"/api/v1/users/{self.tech_a.id}/reset-password/",
+            {"password": "ClaveSegura#2026!"},
+            format="json",
+        )
+        self.assertEqual(reset_ok.status_code, status.HTTP_200_OK)
+
+        refresh_after_reset = self.client.post(
+            "/api/v1/auth/refresh/", {"refresh": refresh_before_reset}, format="json"
+        )
+        self.assertEqual(refresh_after_reset.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Nuevo login y revocación al desactivar usuario
+        login3 = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "tech_a", "password": "ClaveSegura#2026!"},
+            format="json",
+        )
+        refresh_before_disable = login3.data["refresh"]
+
+        self.authenticate("admin_a")
+        disable_ok = self.client.patch(
+            f"/api/v1/users/{self.tech_a.id}/", {"is_active": False}, format="json"
+        )
+        self.assertEqual(disable_ok.status_code, status.HTTP_200_OK)
+
+        refresh_after_disable = self.client.post(
+            "/api/v1/auth/refresh/", {"refresh": refresh_before_disable}, format="json"
+        )
+        self.assertEqual(refresh_after_disable.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_phase1_client_delete_protected_returns_409_and_closed_log_is_immutable(self):
+        """HIGH-22 y HIGH-14: DELETE cliente con historial -> 409; bitácora CLOSED bloquea mutaciones -> 409."""
+        log = ServiceLog.objects.create(
+            organization=self.org_a,
+            client=self.client_a,
+            technician=self.tech_a,
+            findings="Diagnóstico inicial",
+            status=ServiceLog.Status.CLOSED,
+            started_at=timezone.now(),
+        )
+
+        # HIGH-22: eliminar cliente protegido devuelve 409 Conflict (no 500)
+        self.authenticate("admin_a")
+        del_client = self.client.delete(f"/api/v1/clients/{self.client_a.id}/")
+        self.assertEqual(del_client.status_code, status.HTTP_409_CONFLICT)
+
+        # HIGH-14: mutaciones sobre ServiceLog CLOSED devuelven 409 Conflict
+        self.authenticate("tech_a")
+        patch_closed = self.client.patch(
+            f"/api/v1/service-logs/{log.id}/",
+            {"status": ServiceLog.Status.DRAFT, "findings": "Alterado"},
+            format="json",
+        )
+        self.assertEqual(patch_closed.status_code, status.HTTP_409_CONFLICT)
+
+        put_closed = self.client.put(
+            f"/api/v1/service-logs/{log.id}/",
+            {
+                "id": str(log.id),
+                "client": str(self.client_a.id),
+                "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                "findings": "Intento PUT",
+                "status": ServiceLog.Status.DRAFT,
+                "started_at": timezone.now().isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(put_closed.status_code, status.HTTP_409_CONFLICT)
+
+        post_upsert_closed = self.client.post(
+            "/api/v1/service-logs/",
+            {
+                "id": str(log.id),
+                "client": str(self.client_a.id),
+                "service_type": ServiceLog.ServiceType.CORRECTIVE,
+                "findings": "Intento POST upsert",
+                "status": ServiceLog.Status.DRAFT,
+                "started_at": timezone.now().isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(post_upsert_closed.status_code, status.HTTP_409_CONFLICT)
+
+        photo_closed = self.client.post(
+            f"/api/v1/service-logs/{log.id}/upload-photo/",
+            {"image": make_test_image("closed.png"), "tag": ServicePhoto.Tag.AFTER},
+            format="multipart",
+        )
+        self.assertEqual(photo_closed.status_code, status.HTTP_409_CONFLICT)
+
+        sig_closed = self.client.post(
+            f"/api/v1/service-logs/{log.id}/upload-signature/",
+            {
+                "signature_image": make_test_image("sig_closed.png"),
+                "signed_by_name": "Intruso",
+            },
+            format="multipart",
+        )
+        self.assertEqual(sig_closed.status_code, status.HTTP_409_CONFLICT)
+
+        del_closed = self.client.delete(f"/api/v1/service-logs/{log.id}/")
+        self.assertEqual(del_closed.status_code, status.HTTP_409_CONFLICT)
+
+    def test_auth_me_exposes_is_superuser_and_unified_labels_phase2(self):
+        # LOW-01: UserMeSerializer expone is_superuser para alinear permisos FE <-> BE
+        self.authenticate("admin_a")
+        me_admin = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(me_admin.status_code, status.HTTP_200_OK)
+        self.assertIn("is_superuser", me_admin.data)
+        self.assertFalse(me_admin.data["is_superuser"])
+
+        su = User.objects.create_superuser(
+            username="super_phase2",
+            email="super@orgalpha.demo",
+            password="StrongPassword123!",
+            organization=self.org_a,
+            role=User.Role.TECHNICIAN,
+        )
+        self.authenticate(su.username, password="StrongPassword123!")
+        me_su = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(me_su.status_code, status.HTTP_200_OK)
+        self.assertTrue(me_su.data["is_superuser"])
+
+        # MED-16: etiquetas unificadas con frontend
+        self.assertEqual(ServiceLog.ServiceType.SURVEY.label, "Levantamiento")
+        self.assertEqual(ServiceLog.Status.SYNCED.label, "Sincronizada")
+        self.assertEqual(ServiceLog.Status.SIGNED.label, "Firmada")
+        self.assertEqual(ServiceLog.Status.CLOSED.label, "Cerrada")

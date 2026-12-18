@@ -6,7 +6,9 @@ import type {
   CreateUserPayload,
   ExecutiveReportFilters,
   ExecutiveReportResponse,
+  LogStatus,
   LoginResponse,
+  Organization,
   OrganizationUser,
   PaginatedResponse,
   PhotoTag,
@@ -14,6 +16,7 @@ import type {
   RemoteServiceLog,
   RemoteServicePhoto,
   ServiceAssignmentPayload,
+  UpdateOrganizationPayload,
   UpdateUserPayload,
   UpsertServiceLogPayload,
   User,
@@ -76,6 +79,7 @@ let refreshPromise: Promise<string> | null = null;
 async function refreshAccessToken(): Promise<string> {
   const refresh = getRefreshToken();
   if (!refresh) {
+    notifyAuthExpired();
     throw new Error('No hay refresh token disponible.');
   }
   const response = await axios.post<{ access: string; refresh?: string }>(
@@ -100,7 +104,8 @@ api.interceptors.response.use(
 
     const isAuthEndpoint =
       originalRequest.url?.includes('/auth/login/') ||
-      originalRequest.url?.includes('/auth/refresh/');
+      originalRequest.url?.includes('/auth/refresh/') ||
+      originalRequest.url?.includes('/auth/logout/');
 
     if (error.response.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
@@ -116,8 +121,13 @@ api.interceptors.response.use(
         }
         return api(originalRequest);
       } catch (refreshError) {
-        // Solo expirar la sesión si el backend rechazó el refresh token (no por caída de red)
-        if (axios.isAxiosError(refreshError) && refreshError.response) {
+        // Expirar la sesión únicamente si el backend rechazó explícitamente el refresh token (400/401/403),
+        // preservando la sesión local ante errores temporales 5xx o caídas de red.
+        if (
+          axios.isAxiosError(refreshError) &&
+          refreshError.response &&
+          [400, 401, 403].includes(refreshError.response.status)
+        ) {
           notifyAuthExpired();
         }
         return Promise.reject(refreshError);
@@ -142,7 +152,9 @@ const API_FIELD_LABELS: Record<string, string> = {
   signed_by_name: 'Nombre de quien firma',
   signature_image: 'Firma',
   service_type: 'Tipo de servicio',
-  name: 'Nombre del cliente',
+  name: 'Nombre',
+  tax_id: 'NIT / RFC',
+  logo: 'Logotipo',
   contact_name: 'Nombre de contacto',
   contact_email: 'Correo de contacto',
   phone: 'Teléfono',
@@ -274,6 +286,60 @@ export async function loginRequest(
 
 export async function fetchMe(signal?: AbortSignal): Promise<User> {
   const { data } = await api.get<User>('/auth/me/', { signal });
+  return data;
+}
+
+export async function logoutRequest(refreshToken: string): Promise<void> {
+  await api.post(
+    '/auth/logout/',
+    { refresh: refreshToken },
+    { timeout: 5000 }
+  );
+}
+
+// --- Organization ---
+
+export async function fetchOrganization(signal?: AbortSignal): Promise<Organization> {
+  const { data } = await api.get<Organization>('/organization/', { signal });
+  return data;
+}
+
+export async function updateOrganization(
+  payload: UpdateOrganizationPayload,
+  signal?: AbortSignal
+): Promise<Organization> {
+  const usesMultipart = payload.logo instanceof File || Boolean(payload.remove_logo);
+
+  if (usesMultipart) {
+    const formData = new FormData();
+    if (payload.name !== undefined) formData.append('name', payload.name);
+    if (payload.tax_id !== undefined) formData.append('tax_id', payload.tax_id);
+    if (payload.address !== undefined) formData.append('address', payload.address);
+    if (payload.phone !== undefined) formData.append('phone', payload.phone);
+    if (payload.email !== undefined) formData.append('email', payload.email);
+    if (payload.logo instanceof File) {
+      formData.append('logo', payload.logo);
+    } else if (payload.remove_logo) {
+      formData.append('remove_logo', 'true');
+    }
+
+    const { data } = await api.patch<Organization>('/organization/', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
+      signal,
+    });
+    return data;
+  }
+
+  const body: Record<string, unknown> = {};
+  if (payload.name !== undefined) body.name = payload.name;
+  if (payload.tax_id !== undefined) body.tax_id = payload.tax_id;
+  if (payload.address !== undefined) body.address = payload.address;
+  if (payload.phone !== undefined) body.phone = payload.phone;
+  if (payload.email !== undefined) body.email = payload.email;
+  if (payload.logo === null) body.logo = null;
+
+  const { data } = await api.patch<Organization>('/organization/', body, { signal });
   return data;
 }
 
@@ -451,6 +517,16 @@ export async function upsertServiceLog(
   return data;
 }
 
+export async function patchServiceLogStatus(
+  serviceLogId: string,
+  status: LogStatus
+): Promise<RemoteServiceLog> {
+  const { data } = await api.patch<RemoteServiceLog>(`/service-logs/${serviceLogId}/`, {
+    status,
+  });
+  return data;
+}
+
 export async function uploadServicePhoto(
   serviceLogId: string,
   photo: { id: string; blob: Blob; tag: PhotoTag; caption: string }
@@ -518,6 +594,15 @@ export async function notifyServiceLog(serviceLogId: string, email?: string): Pr
   await api.post(`/reports/service-logs/${serviceLogId}/notify/`, email ? { email } : {});
 }
 
+function resolveBrowserTimeZone(): string | null {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz && tz.trim() ? tz.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function cleanReportParams(
   filters?: ExecutiveReportFilters,
   exportFormat?: 'json' | 'csv' | 'pdf'
@@ -529,6 +614,8 @@ function cleanReportParams(
   if (filters?.client) params.client = filters.client;
   if (filters?.status) params.status = filters.status;
   if (filters?.service_type) params.service_type = filters.service_type;
+  const tz = resolveBrowserTimeZone();
+  if (tz) params.tz = tz;
   if (exportFormat) params.export = exportFormat;
   return params;
 }

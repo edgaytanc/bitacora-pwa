@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -126,6 +127,10 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
     },
     ref
   ) {
+    const instanceId = useId();
+    const nameInputId = `${instanceId}-signed-by-name`;
+    const nameErrorId = `${instanceId}-signed-by-name-error`;
+
     const sigRef = useRef<SignatureCanvas | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const strokesRef = useRef<SignatureData>([]);
@@ -280,12 +285,21 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
     const handleClear = useCallback(() => {
       exportSeqRef.current += 1;
       strokesRef.current = [];
-      canvasCssSizeRef.current = { width: 0, height: CANVAS_CSS_HEIGHT };
+      if (showSavedPreview) {
+        // El canvas aún no está montado; al desmontar preview el ResizeObserver inicializará su ancho
+        canvasCssSizeRef.current = { width: 0, height: CANVAS_CSS_HEIGHT };
+      } else {
+        // Mantener el ancho CSS real del contenedor para preservar scaleX al rotar pantalla (MED-12)
+        const currentWidth = containerRef.current
+          ? Math.max(240, Math.floor(containerRef.current.clientWidth))
+          : canvasCssSizeRef.current.width;
+        canvasCssSizeRef.current = { width: currentWidth, height: CANVAS_CSS_HEIGHT };
+      }
       sigRef.current?.clear();
       setShowSavedPreview(false);
       setHasStroke(false);
       onSignatureChange(null);
-    }, [onSignatureChange]);
+    }, [onSignatureChange, showSavedPreview]);
 
     useImperativeHandle(
       ref,
@@ -319,7 +333,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
 
         <div>
           <label
-            htmlFor="signed-by-name"
+            htmlFor={nameInputId}
             className="mb-1.5 block text-xs font-medium text-muted"
           >
             Nombre completo de quien recibe o firma
@@ -328,20 +342,20 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
             <UserCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               ref={nameInputRef}
-              id="signed-by-name"
+              id={nameInputId}
               type="text"
               value={signedByName}
               onChange={(e) => onSignedByNameChange(e.target.value)}
               placeholder="Ej. Ing. Laura Méndez"
               maxLength={150}
               aria-invalid={Boolean(nameError)}
-              aria-describedby={nameError ? 'signed-by-name-error' : undefined}
+              aria-describedby={nameError ? nameErrorId : undefined}
               className={`field-input pl-9 ${nameError ? 'border-bad focus-visible:border-bad' : ''}`}
             />
           </div>
           {nameError && (
             <p
-              id="signed-by-name-error"
+              id={nameErrorId}
               role="alert"
               className="mt-1.5 text-xs font-medium text-bad"
             >

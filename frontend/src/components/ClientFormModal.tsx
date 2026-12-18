@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, Building2, CloudOff, Loader2, Save, X } from 'lucide-react';
 import { createClient, extractApiError, isAbortError, updateClient } from '../services/api';
 import { upsertLocalClient, type LocalClient } from '../db/indexedDb';
+import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 
 interface ClientFormModalProps {
@@ -103,6 +104,7 @@ export function ClientFormModal({
   onClose,
   onSaved,
 }: ClientFormModalProps) {
+  const { isAdmin } = useAuth();
   const { isOnline } = useSync();
   const isEdit = Boolean(initialClient);
 
@@ -333,7 +335,7 @@ export function ClientFormModal({
         contact_email: contactEmail.trim(),
         phone: phone.trim(),
         address: address.trim(),
-        is_active: isActive,
+        ...(isAdmin ? { is_active: isActive } : {}),
       };
 
       const remoteClient =
@@ -366,7 +368,7 @@ export function ClientFormModal({
       aria-modal="true"
       aria-labelledby="client-modal-title"
       onClick={requestClose}
-      className="fixed inset-0 z-modal flex items-end justify-center bg-ink/40 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-modal flex items-end justify-center bg-scrim/50 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
       <div
         ref={modalCardRef}
@@ -452,15 +454,6 @@ export function ClientFormModal({
               <span>
                 Sin conexión a internet. Recupera señal para guardar cambios en el catálogo de clientes.
               </span>
-            </div>
-          )}
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-pill border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-xs font-medium text-bad"
-            >
-              {error}
             </div>
           )}
 
@@ -559,7 +552,7 @@ export function ClientFormModal({
               htmlFor="client-email"
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Correo de contacto (para envío de actas PDF)
+              Correo de contacto (actas y boletas PDF)
             </label>
             <input
               ref={emailInputRef}
@@ -612,7 +605,7 @@ export function ClientFormModal({
             )}
           </div>
 
-          {isEdit && (
+          {isEdit && isAdmin && (
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-pill border border-rule bg-paper-3 px-3.5 py-2.5 text-xs font-medium text-ink-2">
               <input
                 type="checkbox"
@@ -621,40 +614,50 @@ export function ClientFormModal({
                 className="h-4 w-4 rounded border-rule-2 accent-accent"
               />
               <span>
-                Cliente activo (visible para que los técnicos registren nuevas bitácoras)
+                Cliente activo (disponible para bitácoras en campo y órdenes de taller)
               </span>
             </label>
           )}
         </form>
 
-        {/* Pie fijo siempre accesible */}
-        <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-rule px-5 py-4 safe-bottom">
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={saving}
-            className="btn-secondary"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            form="client-form-modal-form"
-            disabled={saving || !isOnline}
-            className="btn-primary"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                <span>Guardando…</span>
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                <span>{isEdit ? 'Guardar cambios' : 'Crear cliente'}</span>
-              </>
-            )}
-          </button>
+        {/* Pie fijo siempre accesible con banner de error anclado encima de acciones (MED-11) */}
+        <div className="shrink-0 space-y-3 border-t border-rule px-5 py-4 safe-bottom">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-pill border border-bad/40 bg-bad-soft px-3.5 py-2.5 text-xs font-medium text-bad"
+            >
+              {error}
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={saving}
+              className="btn-secondary"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="client-form-modal-form"
+              disabled={saving || !isOnline}
+              className="btn-primary"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                  <span>Guardando…</span>
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4" />
+                  <span>{isEdit ? 'Guardar cambios' : 'Crear cliente'}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>,

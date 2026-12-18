@@ -14,6 +14,11 @@ export interface TechnicianOption {
   label: string;
 }
 
+export interface ClientOption {
+  id: string;
+  label: string;
+}
+
 export type TechnicianSortKey =
   | 'total_logs'
   | 'open_or_pending'

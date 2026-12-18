@@ -10,7 +10,10 @@ import { LogDetailPage } from './pages/LogDetailPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ExecutiveReportsPage } from './pages/ExecutiveReportsPage';
 import { UsersPage } from './pages/UsersPage';
+import { OrganizationSettingsPage } from './pages/OrganizationSettingsPage';
 import { AssignmentsPage } from './pages/AssignmentsPage';
+import { WorkshopBoardPage } from './pages/WorkshopBoardPage';
+import { WorkshopOrderDetailPage } from './pages/WorkshopOrderDetailPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { isAuthenticated } = useAuth();
@@ -22,9 +25,25 @@ function ProtectedRoute({ children }: { children: JSX.Element }) {
 }
 
 function AdminRoute({ children }: { children: JSX.Element }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, isReception } = useAuth();
   if (!isAdmin) {
+    return <Navigate to={isReception ? '/workshop' : '/'} replace />;
+  }
+  return children;
+}
+
+function AdminOrReceptionRoute({ children }: { children: JSX.Element }) {
+  const { isAdmin, isReception } = useAuth();
+  if (!isAdmin && !isReception) {
     return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
+function FieldOpsRoute({ children }: { children: JSX.Element }) {
+  const { isReception } = useAuth();
+  if (isReception) {
+    return <Navigate to="/workshop" replace />;
   }
   return children;
 }
@@ -43,26 +62,50 @@ const router = createBrowserRouter([
     children: [
       {
         path: '/',
-        element: <DashboardPage />,
+        element: (
+          <FieldOpsRoute>
+            <DashboardPage />
+          </FieldOpsRoute>
+        ),
       },
       {
         path: '/assignments',
-        element: <AssignmentsPage />,
+        element: (
+          <FieldOpsRoute>
+            <AssignmentsPage />
+          </FieldOpsRoute>
+        ),
+      },
+      {
+        path: '/workshop',
+        element: <WorkshopBoardPage />,
+      },
+      {
+        path: '/workshop/:id',
+        element: <WorkshopOrderDetailPage />,
       },
       {
         path: '/new',
-        element: <NewServiceLogPage />,
+        element: (
+          <FieldOpsRoute>
+            <NewServiceLogPage />
+          </FieldOpsRoute>
+        ),
       },
       {
         path: '/logs/:id',
-        element: <LogDetailPage />,
+        element: (
+          <FieldOpsRoute>
+            <LogDetailPage />
+          </FieldOpsRoute>
+        ),
       },
       {
         path: '/clients',
         element: (
-          <AdminRoute>
+          <AdminOrReceptionRoute>
             <ClientsPage />
-          </AdminRoute>
+          </AdminOrReceptionRoute>
         ),
       },
       {
@@ -78,6 +121,14 @@ const router = createBrowserRouter([
         element: (
           <AdminRoute>
             <ExecutiveReportsPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: '/organization',
+        element: (
+          <AdminRoute>
+            <OrganizationSettingsPage />
           </AdminRoute>
         ),
       },
