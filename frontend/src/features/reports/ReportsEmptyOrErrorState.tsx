@@ -85,10 +85,11 @@ export function ReportsEmptyOrErrorState({
           <FilterX className="h-5 w-5" />
         </span>
         <h2 className="mt-3 max-w-none text-base font-medium text-ink">
-          Sin bitácoras para los criterios seleccionados
+          Sin registros para los criterios seleccionados
         </h2>
         <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted">
-          Ajusta el periodo o limpia los filtros activos para volver a consultar la operación.
+          Ajusta el canal, el periodo o limpia los filtros activos para volver a consultar la
+          operación.
         </p>
 
         {scopeChips.length > 0 && (
@@ -127,20 +128,20 @@ export function ReportsEmptyOrErrorState({
         <ClipboardList className="h-5 w-5" />
       </span>
       <h2 className="mt-3 max-w-none text-base font-medium text-ink">
-        Aún no hay bitácoras registradas
+        Aún no hay servicios registrados
       </h2>
       <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted">
-        Cuando tu equipo registre servicios en sitio o complete asignaciones, verás aquí los
-        indicadores ejecutivos y desgloses por técnico, cliente y tipo de servicio.
+        Cuando tu equipo registre bitácoras en sitio u órdenes de taller interno, verás aquí los
+        indicadores ejecutivos unificados por técnico, cliente y canal.
       </p>
       <div className="mt-5 flex w-full max-w-md flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-center">
         <Link to="/new" className="btn-primary min-h-[44px] sm:min-h-[40px]">
           <PlusCircle className="h-4 w-4" />
           <span>Nueva bitácora</span>
         </Link>
-        <Link to="/assignments" className="btn-secondary min-h-[44px] sm:min-h-[40px]">
+        <Link to="/workshop" className="btn-secondary min-h-[44px] sm:min-h-[40px]">
           <CalendarCheck2 className="h-4 w-4" />
-          <span>Ver asignaciones</span>
+          <span>Ir a Taller</span>
         </Link>
       </div>
     </section>

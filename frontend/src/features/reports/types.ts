@@ -20,12 +20,18 @@ export interface ClientOption {
 }
 
 export type TechnicianSortKey =
-  | 'total_logs'
+  | 'total_count'
+  | 'field_count'
+  | 'workshop_count'
   | 'open_or_pending'
-  | 'completion_rate_asc'
   | 'last_activity';
 
-export type ClientSortKey = 'total_logs' | 'open_or_pending' | 'last_activity';
+export type ClientSortKey =
+  | 'total_count'
+  | 'field_count'
+  | 'workshop_count'
+  | 'workshop_amount'
+  | 'last_activity';
 
 export interface ReportFeedback {
   type: 'ok' | 'err';

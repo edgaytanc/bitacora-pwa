@@ -167,6 +167,7 @@ const API_FIELD_LABELS: Record<string, string> = {
   last_name: 'Apellido',
   role: 'Rol',
   is_active: 'Estado de la cuenta',
+  channel: 'Canal',
   non_field_errors: 'Validación',
 };
 
@@ -608,6 +609,7 @@ function cleanReportParams(
   exportFormat?: 'json' | 'csv' | 'pdf'
 ): Record<string, string> {
   const params: Record<string, string> = {};
+  if (filters?.channel) params.channel = filters.channel;
   if (filters?.date_from) params.date_from = filters.date_from;
   if (filters?.date_to) params.date_to = filters.date_to;
   if (filters?.technician) params.technician = filters.technician;

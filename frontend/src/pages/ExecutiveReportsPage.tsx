@@ -9,31 +9,41 @@ import { ReportsStatusBanners } from '../features/reports/ReportsStatusBanners';
 import { ServiceTypeBreakdown } from '../features/reports/ServiceTypeBreakdown';
 import { StatusBreakdownBar } from '../features/reports/StatusBreakdownBar';
 import { TechnicianBreakdownSection } from '../features/reports/TechnicianBreakdownSection';
+import { WorkshopStatusBreakdownBar } from '../features/reports/WorkshopStatusBreakdownBar';
 import { useExecutiveExport } from '../features/reports/useExecutiveExport';
 import { useExecutiveReport } from '../features/reports/useExecutiveReport';
 
 export function ExecutiveReportsPage() {
   const r = useExecutiveReport();
-  const totalLogs = r.activeData?.summary.total_logs ?? 0;
+  const totalServices =
+    r.activeData?.summary.total_services ?? r.activeData?.summary.total_logs ?? 0;
+  const workshopOrdersCount = r.activeData?.summary.workshop_orders_count ?? 0;
+  const fieldLogsCount = r.activeData?.summary.field_logs_count ?? r.activeData?.summary.total_logs ?? 0;
 
   const { exporting, exportFeedback, clearExportFeedback, handleExport } = useExecutiveExport({
     isOnline: r.isOnline,
     isDateRangeInvalid: r.isDateRangeInvalid,
-    totalLogs,
+    totalServices,
     filters: r.filters,
   });
 
-  const showEmptyState = Boolean(r.activeData) && !r.isDateRangeInvalid && totalLogs === 0;
+  const showEmptyState = Boolean(r.activeData) && !r.isDateRangeInvalid && totalServices === 0;
+  const showFieldBreakdowns = r.activeChannel !== 'WORKSHOP' && (r.activeChannel === 'FIELD' || fieldLogsCount > 0);
+  const showWorkshopStatusBreakdown =
+    r.activeChannel !== 'FIELD' &&
+    Boolean(r.activeData?.by_workshop_status?.length) &&
+    (r.activeChannel === 'WORKSHOP' || workshopOrdersCount > 0);
 
   return (
     <div className="space-y-6">
       <ReportsHeader
         organizationName={r.organizationName}
+        channel={r.activeChannel}
         isOnline={r.isOnline}
         loading={r.loading}
         exporting={exporting}
         isDateRangeInvalid={r.isDateRangeInvalid}
-        totalLogs={totalLogs}
+        totalServices={totalServices}
         onRefresh={r.handleRefresh}
         onExport={(format) => void handleExport(format)}
       />
@@ -41,6 +51,7 @@ export function ExecutiveReportsPage() {
       <ReportsStatusBanners
         isOfflineMode={r.isOfflineMode}
         isOnline={r.isOnline}
+        channel={r.activeChannel}
         isLogsCacheTruncated={r.isLogsCacheTruncated}
         localLogsCount={r.localLogsCount}
         totalRemoteLogsCount={r.totalRemoteLogsCount}
@@ -103,6 +114,7 @@ export function ExecutiveReportsPage() {
           >
             <ReportsKpiStrip
               summary={r.activeData.summary}
+              channel={r.activeChannel}
               pendingCount={r.pendingCount}
               errorCount={r.errorCount}
               onOpenSyncDrawer={r.openSyncDrawer}
@@ -116,21 +128,33 @@ export function ExecutiveReportsPage() {
               />
             ) : (
               <>
-                <StatusBreakdownBar
-                  rows={r.activeData.by_status}
-                  totalLogs={r.activeData.summary.total_logs}
-                  activeStatus={r.filters.status}
-                  onToggleStatus={(status) => r.toggleFilterField('status', status)}
-                />
+                {showFieldBreakdowns && (
+                  <StatusBreakdownBar
+                    rows={r.activeData.by_status}
+                    totalLogs={fieldLogsCount}
+                    activeStatus={r.filters.status}
+                    onToggleStatus={(status) => r.toggleFilterField('status', status)}
+                  />
+                )}
 
-                <ServiceTypeBreakdown
-                  rows={r.activeData.by_service_type}
-                  totalLogs={r.activeData.summary.total_logs}
-                  filters={r.filters}
-                  onToggleServiceType={(serviceType) =>
-                    r.toggleFilterField('service_type', serviceType)
-                  }
-                />
+                {showWorkshopStatusBreakdown && (
+                  <WorkshopStatusBreakdownBar
+                    rows={r.activeData.by_workshop_status}
+                    totalOrders={workshopOrdersCount}
+                    totalAmount={r.activeData.summary.workshop_total_amount}
+                  />
+                )}
+
+                {showFieldBreakdowns && (
+                  <ServiceTypeBreakdown
+                    rows={r.activeData.by_service_type}
+                    totalLogs={fieldLogsCount}
+                    filters={r.filters}
+                    onToggleServiceType={(serviceType) =>
+                      r.toggleFilterField('service_type', serviceType)
+                    }
+                  />
+                )}
 
                 <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
                   <TechnicianBreakdownSection

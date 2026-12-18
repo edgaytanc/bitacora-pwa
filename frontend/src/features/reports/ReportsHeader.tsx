@@ -1,28 +1,31 @@
 import { Download, FileSpreadsheet, Info, Loader2, RefreshCw } from 'lucide-react';
+import type { ExecutiveReportChannel } from '../../types';
 
 interface ReportsHeaderProps {
   organizationName: string;
+  channel: ExecutiveReportChannel;
   isOnline: boolean;
   loading: boolean;
   exporting: 'pdf' | 'csv' | null;
   isDateRangeInvalid: boolean;
-  totalLogs: number;
+  totalServices: number;
   onRefresh: () => void;
   onExport: (format: 'pdf' | 'csv') => void;
 }
 
 export function ReportsHeader({
   organizationName,
+  channel,
   isOnline,
   loading,
   exporting,
   isDateRangeInvalid,
-  totalLogs,
+  totalServices,
   onRefresh,
   onExport,
 }: ReportsHeaderProps) {
-  const hasNoResults = totalLogs === 0;
-  const showPdfLimitHint = totalLogs > 200;
+  const hasNoResults = totalServices === 0;
+  const showPdfLimitHint = totalServices > 200;
 
   const refreshDisabled = !isOnline || loading || isDateRangeInvalid;
   const refreshTitle = !isOnline
@@ -37,8 +40,15 @@ export function ReportsHeader({
     : isDateRangeInvalid
       ? "Corrige el rango de fechas ('Desde' no puede ser posterior a 'Hasta') antes de exportar."
       : hasNoResults
-        ? 'No hay bitácoras para exportar con los filtros actuales.'
+        ? 'No hay registros para exportar con los filtros actuales.'
         : undefined;
+
+  const scopeDescription =
+    channel === 'FIELD'
+      ? 'Servicio en Sitio (Bitácoras)'
+      : channel === 'WORKSHOP'
+        ? 'Taller Interno'
+        : 'Servicio en Sitio y Taller Interno';
 
   return (
     <header className="space-y-2">
@@ -53,8 +63,9 @@ export function ReportsHeader({
             </span>
           </div>
           <p className="mt-1 text-sm text-muted">
-            Indicadores de <span className="font-medium text-ink-2">Servicio en Sitio (Bitácoras)</span>{' '}
-            de <span className="text-ink-2">{organizationName}</span> · No incluye Taller Interno.
+            Indicadores consolidados de{' '}
+            <span className="font-medium text-ink-2">{scopeDescription}</span> de{' '}
+            <span className="text-ink-2">{organizationName}</span>.
           </p>
         </div>
 
@@ -113,7 +124,7 @@ export function ReportsHeader({
         <p className="flex items-start gap-1.5 text-xs text-muted sm:justify-end">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cool" />
           <span>
-            El PDF incluye resumen completo y detalle de hasta 200 bitácoras; usa CSV para el
+            El PDF incluye resumen completo y detalle de hasta 200 registros; usa CSV para el
             listado íntegro.
           </span>
         </p>

@@ -33,7 +33,7 @@ export function ServiceTypeBreakdown({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-5 py-3.5">
         <h2 className="flex max-w-none items-center gap-2 text-sm font-medium text-ink">
           <BarChart3 className="h-4 w-4 shrink-0 text-muted" />
-          <span>Desglose por Tipo de Servicio</span>
+          <span>Desglose por Tipo de Servicio (En sitio)</span>
         </h2>
         <span className="text-xs text-muted">
           <span className="measured text-ink-2">{totalLogs}</span>{' '}
