@@ -1,10 +1,12 @@
 import { AlertTriangle, CloudOff, RefreshCw, X } from 'lucide-react';
+import type { ExecutiveReportChannel } from '../../types';
 import type { ReportFeedback } from './types';
 import { formatReportDateTime } from './utils';
 
 interface ReportsStatusBannersProps {
   isOfflineMode: boolean;
   isOnline: boolean;
+  channel: ExecutiveReportChannel;
   isLogsCacheTruncated: boolean;
   localLogsCount: number;
   totalRemoteLogsCount: number;
@@ -22,6 +24,7 @@ interface ReportsStatusBannersProps {
 export function ReportsStatusBanners({
   isOfflineMode,
   isOnline,
+  channel,
   isLogsCacheTruncated,
   localLogsCount,
   totalRemoteLogsCount,
@@ -45,10 +48,18 @@ export function ReportsStatusBanners({
           <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           <div className="space-y-1">
             <p>
-              Modo offline: métricas calculadas desde la memoria local del dispositivo. Conéctate
-              para consultar el universo completo del servidor o exportar en PDF/CSV.
+              Modo offline: métricas calculadas localmente solo para{' '}
+              <strong className="font-medium text-ink">Servicio en Sitio</strong>. Los datos de{' '}
+              <strong className="font-medium text-ink">Taller Interno</strong> y la exportación
+              PDF/CSV requieren conexión a internet.
             </p>
-            {isLogsCacheTruncated && (
+            {channel === 'WORKSHOP' && (
+              <p className="font-medium text-ink">
+                Cambia el canal a &quot;En sitio&quot; o &quot;Todos&quot; para consultar las
+                bitácoras almacenadas en este dispositivo mientras recuperas conexión.
+              </p>
+            )}
+            {isLogsCacheTruncated && channel !== 'WORKSHOP' && (
               <p className="font-medium text-ink">
                 Estimación basada en <span className="measured">{localLogsCount}</span> de{' '}
                 <span className="measured">
@@ -87,14 +98,18 @@ export function ReportsStatusBanners({
 
       {useLocalFallbackOnError && loadError && isOnline && (
         <div
-          role="alert"
+          role="status"
           className="flex flex-col gap-2.5 rounded-card border border-accent bg-accent-soft px-4 py-3 text-xs text-ink sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
             <div className="space-y-1">
               <p>
-                Mostrando estimación con caché local porque el servidor no respondió ({loadError}).
+                Mostrando estimación local de{' '}
+                <strong className="font-medium text-ink">Servicio en Sitio</strong> porque el
+                servidor no respondió ({loadError}). Los datos de{' '}
+                <strong className="font-medium text-ink">Taller Interno</strong> requieren conexión
+                activa con el servidor.
               </p>
               {isLogsCacheTruncated && (
                 <p className="font-medium text-ink">

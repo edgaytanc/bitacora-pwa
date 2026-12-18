@@ -11,8 +11,10 @@ import {
   isAbortError,
 } from '../../services/api';
 import {
+  EXECUTIVE_CHANNEL_LABELS,
   LOG_STATUS_LABELS,
   SERVICE_TYPE_LABELS,
+  type ExecutiveReportChannel,
   type ExecutiveReportFilters,
   type ExecutiveReportResponse,
   type LogStatus,
@@ -21,6 +23,7 @@ import {
 } from '../../types';
 import {
   buildOfflineExecutiveReport,
+  REPORT_CHANNELS,
   REPORT_LOG_STATUSES,
   REPORT_SERVICE_TYPES,
 } from './offlineReportAggregator';
@@ -41,6 +44,7 @@ import {
 } from './utils';
 
 const EMPTY_FILTERS: ExecutiveReportFilters = {
+  channel: 'ALL',
   date_from: '',
   date_to: '',
   technician: '',
@@ -49,6 +53,14 @@ const EMPTY_FILTERS: ExecutiveReportFilters = {
   service_type: '',
 };
 
+function parseChannel(raw: string | null): ExecutiveReportChannel {
+  const normalized = (raw || '').trim().toUpperCase();
+  if (REPORT_CHANNELS.includes(normalized as ExecutiveReportChannel)) {
+    return normalized as ExecutiveReportChannel;
+  }
+  return 'ALL';
+}
+
 function parseFiltersFromSearchParams(params: URLSearchParams): ExecutiveReportFilters {
   const rawDateFrom = params.get('date_from') || '';
   const rawDateTo = params.get('date_to') || '';
@@ -56,6 +68,7 @@ function parseFiltersFromSearchParams(params: URLSearchParams): ExecutiveReportF
   const rawServiceType = (params.get('service_type') || '').toUpperCase();
 
   return {
+    channel: parseChannel(params.get('channel')),
     date_from: isValidDateKey(rawDateFrom) ? rawDateFrom : '',
     date_to: isValidDateKey(rawDateTo) ? rawDateTo : '',
     technician: (params.get('technician') || '').trim(),
@@ -69,6 +82,9 @@ function parseFiltersFromSearchParams(params: URLSearchParams): ExecutiveReportF
 
 function buildSearchParamsFromFilters(filters: ExecutiveReportFilters): URLSearchParams {
   const next = new URLSearchParams();
+  if (filters.channel && filters.channel !== 'ALL') {
+    next.set('channel', filters.channel);
+  }
   if (filters.date_from) next.set('date_from', filters.date_from);
   if (filters.date_to) next.set('date_to', filters.date_to);
   if (filters.technician) next.set('technician', filters.technician);
@@ -127,6 +143,8 @@ export function useExecutiveReport() {
     () => parseFiltersFromSearchParams(searchParams),
     [searchParams]
   );
+
+  const activeChannel: ExecutiveReportChannel = filters.channel || 'ALL';
 
   const isDateRangeInvalid = Boolean(
     filters.date_from && filters.date_to && filters.date_from > filters.date_to
@@ -368,7 +386,8 @@ export function useExecutiveReport() {
     activeData?.organization.name || user?.organization?.name || 'Organización';
 
   const hasActiveFilters = Boolean(
-    filters.date_from ||
+    activeChannel !== 'ALL' ||
+      filters.date_from ||
       filters.date_to ||
       filters.technician ||
       filters.client ||
@@ -390,6 +409,14 @@ export function useExecutiveReport() {
 
   const scopeChips = useMemo<ScopeChip[]>(() => {
     const chips: ScopeChip[] = [];
+
+    if (activeChannel !== 'ALL') {
+      chips.push({
+        key: 'channel',
+        label: 'Canal',
+        value: EXECUTIVE_CHANNEL_LABELS[activeChannel],
+      });
+    }
 
     if (filters.date_from || filters.date_to) {
       chips.push({
@@ -436,12 +463,22 @@ export function useExecutiveReport() {
     }
 
     return chips;
-  }, [filters, periodLabel, technicianOptions, clientOptions]);
+  }, [activeChannel, filters, periodLabel, technicianOptions, clientOptions]);
 
   // Acciones de filtros
   const setFilterField = useCallback(
     <K extends keyof ExecutiveReportFilters>(key: K, value: ExecutiveReportFilters[K]) => {
-      updateFilters((prev) => ({ ...prev, [key]: value }));
+      updateFilters((prev) => {
+        if (key === 'channel' && value === 'WORKSHOP') {
+          return {
+            ...prev,
+            channel: 'WORKSHOP',
+            status: '',
+            service_type: '',
+          };
+        }
+        return { ...prev, [key]: value };
+      });
     },
     [updateFilters]
   );
@@ -453,7 +490,7 @@ export function useExecutiveReport() {
     ) => {
       updateFilters((prev) => ({
         ...prev,
-        [key]: prev[key] === value ? '' : value,
+        [key]: prev[key] === value ? (key === 'channel' ? 'ALL' : '') : value,
       }));
     },
     [updateFilters]
@@ -494,6 +531,10 @@ export function useExecutiveReport() {
         clearDateRange();
         return;
       }
+      if (key === 'channel') {
+        updateFilters((prev) => ({ ...prev, channel: 'ALL' }));
+        return;
+      }
       updateFilters((prev) => ({ ...prev, [key]: '' }));
     },
     [clearDateRange, updateFilters]
@@ -522,6 +563,7 @@ export function useExecutiveReport() {
     techniciansError,
     loadTechnicians,
     filters,
+    activeChannel,
     isDateRangeInvalid,
     hasActiveFilters,
     datePresets,

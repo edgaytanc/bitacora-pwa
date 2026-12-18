@@ -1,3 +1,4 @@
+from decimal import Decimal
 import io
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -13,6 +14,7 @@ from rest_framework.test import APITestCase
 
 from logs.models import Client, Organization, ServiceLog, ServicePhoto, User
 from reports.tasks import process_closed_service_log
+from workshop.models import WorkshopOrder, WorkshopOrderItem
 
 
 def make_test_image(name="evidence.png", color=(15, 118, 110)):
@@ -386,7 +388,7 @@ class ReportsModuleTests(APITestCase):
                 f"/api/v1/reports/executive/?export=pdf&status=SIGNED&service_type=PREVENTIVE&client={self.client_obj.id}"
             )
         self.assertEqual(r_pdf.status_code, status.HTTP_200_OK)
-        self.assertIn("Servicio en Sitio (Bitácoras)", captured_html[0])
+        self.assertIn("Todos (Sitio + Taller)", captured_html[0])
         self.assertIn("NIT / RFC:", captured_html[0])
         self.assertNotIn("(PREVENTIVE)", captured_html[0])
         self.assertNotIn("cliente(s)", captured_html[0])
@@ -444,3 +446,278 @@ class ReportsModuleTests(APITestCase):
             encoding="utf-8"
         )
         self.assertIn('noreply@trazix.local', settings_source)
+
+    def test_executive_report_phase10_unifies_field_and_workshop_channels(self):
+        """Fase 10: unificación Campo + Taller con filtro channel, cruce by_client/by_technician y totales Q."""
+        from datetime import datetime, timezone as dt_tz
+
+        workshop_only_client = Client.objects.create(
+            organization=self.org,
+            name="Comercial Centro S.A.",
+        )
+        other_client = Client.objects.create(
+            organization=self.other_org,
+            name="Cliente Taller Ajeno",
+        )
+
+        # Dos órdenes de taller para self.client_obj (mismo cliente que ya tiene self.log en sitio)
+        order_delivered = WorkshopOrder.objects.create(
+            organization=self.org,
+            client=self.client_obj,
+            assigned_technician=self.tech,
+            status=WorkshopOrder.Status.DELIVERED,
+            is_urgent=True,
+            device_model="Laptop Dell Latitude 5430",
+            reported_fault="No enciende la placa madre",
+            resolution_notes="Cambio de módulo de poder",
+            delivered_to_name="Ing. Elena Torres",
+            delivered_at=timezone.now(),
+        )
+        WorkshopOrderItem.objects.create(
+            order=order_delivered,
+            description="Módulo de poder",
+            quantity=Decimal("1.00"),
+            unit_price=Decimal("750.50"),
+        )
+
+        order_in_progress = WorkshopOrder.objects.create(
+            organization=self.org,
+            client=self.client_obj,
+            assigned_technician=self.tech,
+            status=WorkshopOrder.Status.IN_PROGRESS,
+            is_urgent=False,
+            device_model="Impresora Zebra ZT411",
+            reported_fault="Atasco de etiqueta",
+        )
+        WorkshopOrderItem.objects.create(
+            order=order_in_progress,
+            description="Rodillo térmico",
+            quantity=Decimal("2.00"),
+            unit_price=Decimal("160.00"),
+        )
+
+        # Una orden de taller para un cliente distinto atendido por tech2
+        order_new = WorkshopOrder.objects.create(
+            organization=self.org,
+            client=workshop_only_client,
+            assigned_technician=self.tech2,
+            status=WorkshopOrder.Status.NEW,
+            is_urgent=False,
+            device_model="UPS APC 1500VA",
+            reported_fault="Batería agotada",
+        )
+        WorkshopOrderItem.objects.create(
+            order=order_new,
+            description="Diagnóstico inicial",
+            quantity=Decimal("1.00"),
+            unit_price=Decimal("150.00"),
+        )
+
+        # Orden en otra organización (no debe filtrarse nunca al reporte de self.org)
+        other_order = WorkshopOrder.objects.create(
+            organization=self.other_org,
+            client=other_client,
+            assigned_technician=self.other_tech,
+            status=WorkshopOrder.Status.DELIVERED,
+            device_model="Equipo Ajeno",
+            reported_fault="Aislamiento tenant",
+        )
+        WorkshopOrderItem.objects.create(
+            order=other_order,
+            description="Cobro ajeno",
+            quantity=Decimal("1.00"),
+            unit_price=Decimal("9999.00"),
+        )
+
+        # Permisos: TECHNICIAN y RECEPTION -> 403 en cualquier canal
+        for role_user in ("tech_reports", "reception_reports"):
+            self.authenticate(role_user)
+            for ch in ("ALL", "FIELD", "WORKSHOP"):
+                resp = self.client.get(f"/api/v1/reports/executive/?channel={ch}")
+                self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        # ADMIN: canal inválido -> 400
+        self.authenticate("admin_reports")
+        r_bad = self.client.get("/api/v1/reports/executive/?channel=INVALID")
+        self.assertEqual(r_bad.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("channel", r_bad.data)
+
+        # 1) channel=ALL (por defecto)
+        r_all = self.client.get("/api/v1/reports/executive/")
+        self.assertEqual(r_all.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_all.data["filters"]["channel"], "ALL")
+
+        summary = r_all.data["summary"]
+        self.assertEqual(summary["total_services"], 4)
+        self.assertEqual(summary["field_logs_count"], 1)
+        self.assertEqual(summary["total_logs"], 1)
+        self.assertEqual(summary["workshop_orders_count"], 3)
+        self.assertEqual(summary["workshop_delivered_count"], 1)
+        self.assertEqual(summary["workshop_urgent_count"], 1)
+        self.assertEqual(summary["workshop_total_amount"], "1220.50")
+        self.assertEqual(summary["workshop_delivered_amount"], "750.50")
+        self.assertEqual(summary["clients_served_count"], 2)
+        self.assertEqual(summary["technicians_active_count"], 2)
+
+        # by_client unificado y ordenado por total_count desc
+        by_client = r_all.data["by_client"]
+        self.assertEqual(len(by_client), 2)
+        self.assertEqual(by_client[0]["client_id"], str(self.client_obj.id))
+        self.assertEqual(by_client[0]["field_count"], 1)
+        self.assertEqual(by_client[0]["workshop_count"], 2)
+        self.assertEqual(by_client[0]["total_count"], 3)
+        self.assertEqual(by_client[0]["workshop_amount"], "1070.50")
+        self.assertIsNotNone(by_client[0]["last_service_at"])
+
+        self.assertEqual(by_client[1]["client_id"], str(workshop_only_client.id))
+        self.assertEqual(by_client[1]["field_count"], 0)
+        self.assertEqual(by_client[1]["workshop_count"], 1)
+        self.assertEqual(by_client[1]["total_count"], 1)
+        self.assertEqual(by_client[1]["workshop_amount"], "150.00")
+
+        # by_technician unificado
+        by_tech = r_all.data["by_technician"]
+        self.assertEqual(len(by_tech), 2)
+        self.assertEqual(by_tech[0]["technician_id"], str(self.tech.id))
+        self.assertEqual(by_tech[0]["field_count"], 1)
+        self.assertEqual(by_tech[0]["workshop_count"], 2)
+        self.assertEqual(by_tech[0]["total_count"], 3)
+        self.assertEqual(by_tech[0]["workshop_delivered_count"], 1)
+
+        self.assertEqual(by_tech[1]["technician_id"], str(self.tech2.id))
+        self.assertEqual(by_tech[1]["field_count"], 0)
+        self.assertEqual(by_tech[1]["workshop_count"], 1)
+        self.assertEqual(by_tech[1]["total_count"], 1)
+        self.assertEqual(by_tech[1]["workshop_delivered_count"], 0)
+
+        # by_workshop_status incluye los 6 estados
+        ws_statuses = {row["status"]: row for row in r_all.data["by_workshop_status"]}
+        self.assertEqual(
+            set(ws_statuses.keys()),
+            {"NEW", "IN_PROGRESS", "PENDING_APPROVAL", "READY_FOR_DELIVERY", "DELIVERED", "CANCELLED"},
+        )
+        self.assertEqual(ws_statuses["DELIVERED"]["count"], 1)
+        self.assertEqual(ws_statuses["IN_PROGRESS"]["count"], 1)
+        self.assertEqual(ws_statuses["NEW"]["count"], 1)
+
+        # 2) channel=FIELD
+        r_field = self.client.get("/api/v1/reports/executive/?channel=FIELD")
+        self.assertEqual(r_field.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_field.data["filters"]["channel"], "FIELD")
+        self.assertEqual(r_field.data["summary"]["total_services"], 1)
+        self.assertEqual(r_field.data["summary"]["field_logs_count"], 1)
+        self.assertEqual(r_field.data["summary"]["workshop_orders_count"], 0)
+        self.assertEqual(r_field.data["summary"]["workshop_total_amount"], "0.00")
+        self.assertEqual(len(r_field.data["by_client"]), 1)
+        self.assertEqual(r_field.data["by_client"][0]["client_id"], str(self.client_obj.id))
+
+        # 3) channel=WORKSHOP
+        r_ws = self.client.get("/api/v1/reports/executive/?channel=WORKSHOP")
+        self.assertEqual(r_ws.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_ws.data["filters"]["channel"], "WORKSHOP")
+        self.assertEqual(r_ws.data["summary"]["total_services"], 3)
+        self.assertEqual(r_ws.data["summary"]["field_logs_count"], 0)
+        self.assertEqual(r_ws.data["summary"]["total_logs"], 0)
+        self.assertEqual(r_ws.data["summary"]["workshop_orders_count"], 3)
+        self.assertEqual(r_ws.data["summary"]["workshop_total_amount"], "1220.50")
+        self.assertEqual(r_ws.data["by_client"][0]["field_count"], 0)
+        self.assertEqual(r_ws.data["by_client"][0]["workshop_count"], 2)
+
+        # 4) Filtro por rango de fecha timezone-aware sobre WorkshopOrder.created_at
+        WorkshopOrder.objects.filter(pk=order_new.pk).update(
+            created_at=datetime(2026, 3, 15, 2, 30, tzinfo=dt_tz.utc)
+        )
+        r_tz_gt = self.client.get(
+            "/api/v1/reports/executive/?channel=WORKSHOP&date_from=2026-03-14&date_to=2026-03-14&tz=America/Guatemala"
+        )
+        self.assertEqual(r_tz_gt.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_tz_gt.data["summary"]["workshop_orders_count"], 1)
+        self.assertEqual(r_tz_gt.data["summary"]["workshop_total_amount"], "150.00")
+
+        r_tz_utc = self.client.get(
+            "/api/v1/reports/executive/?channel=WORKSHOP&date_from=2026-03-14&date_to=2026-03-14&tz=UTC"
+        )
+        self.assertEqual(r_tz_utc.status_code, status.HTTP_200_OK)
+        self.assertEqual(r_tz_utc.data["summary"]["workshop_orders_count"], 0)
+
+    def test_executive_report_phase10_pdf_and_csv_include_workshop_and_sanitize(self):
+        """Fase 10: PDF y CSV incluyen columna Canal, montos Q, folios #A1001 y saneamiento CSV."""
+        import weasyprint as _wp
+
+        order = WorkshopOrder.objects.create(
+            organization=self.org,
+            client=self.client_obj,
+            assigned_technician=self.tech,
+            status=WorkshopOrder.Status.DELIVERED,
+            is_urgent=True,
+            device_model="=HYPERLINK(\"http://evil\",\"Laptop Pro\")",
+            reported_fault="- Pantalla sin video",
+            resolution_notes="+Cambio de flex",
+            delivered_to_name="Ing. Elena Torres",
+            delivered_at=timezone.now(),
+        )
+        WorkshopOrderItem.objects.create(
+            order=order,
+            description="Reparación de pantalla",
+            quantity=Decimal("1.00"),
+            unit_price=Decimal("640.00"),
+        )
+
+        self.authenticate("admin_reports")
+
+        # CSV unificado (channel=ALL)
+        r_csv = self.client.get("/api/v1/reports/executive/?export=csv&channel=ALL")
+        self.assertEqual(r_csv.status_code, status.HTTP_200_OK)
+        csv_text = r_csv.content.decode("utf-8-sig")
+        self.assertIn("Canal", csv_text)
+        self.assertIn("Monto Taller (Q)", csv_text)
+        self.assertIn("En sitio", csv_text)
+        self.assertIn("Taller", csv_text)
+        self.assertIn(f"#{order.order_number}", csv_text)
+        self.assertIn("640.00", csv_text)
+        # Anti CSV injection en campos de taller
+        self.assertIn("'=HYPERLINK(", csv_text)
+        self.assertIn("'- Pantalla sin video", csv_text)
+        self.assertIn("'+Cambio de flex", csv_text)
+
+        # CSV solo taller
+        r_csv_ws = self.client.get("/api/v1/reports/executive/?export=csv&channel=WORKSHOP")
+        self.assertEqual(r_csv_ws.status_code, status.HTTP_200_OK)
+        csv_ws_text = r_csv_ws.content.decode("utf-8-sig")
+        self.assertIn(f"#{order.order_number}", csv_ws_text)
+        self.assertNotIn("En sitio,", csv_ws_text)
+
+        # PDF unificado y por canal
+        captured_html = []
+        real_html = _wp.HTML
+
+        def _capture(*args, **kwargs):
+            captured_html.append(kwargs.get("string", ""))
+            return real_html(*args, **kwargs)
+
+        with patch("reports.tasks.weasyprint.HTML", side_effect=_capture):
+            r_pdf_all = self.client.get("/api/v1/reports/executive/?export=pdf&channel=ALL")
+            r_pdf_field = self.client.get("/api/v1/reports/executive/?export=pdf&channel=FIELD")
+            r_pdf_ws = self.client.get("/api/v1/reports/executive/?export=pdf&channel=WORKSHOP")
+
+        self.assertEqual(r_pdf_all.status_code, status.HTTP_200_OK)
+        self.assertTrue(r_pdf_all.content.startswith(b"%PDF-"))
+        self.assertEqual(r_pdf_field.status_code, status.HTTP_200_OK)
+        self.assertTrue(r_pdf_field.content.startswith(b"%PDF-"))
+        self.assertEqual(r_pdf_ws.status_code, status.HTTP_200_OK)
+        self.assertTrue(r_pdf_ws.content.startswith(b"%PDF-"))
+
+        html_all, html_field, html_ws = captured_html
+        self.assertIn("Todos (Sitio + Taller)", html_all)
+        self.assertIn("Facturación Taller (Q)", html_all)
+        self.assertIn("Q 640.00", html_all)
+        self.assertIn(f"#{order.order_number}", html_all)
+        self.assertIn("En sitio", html_all)
+        self.assertIn("Taller", html_all)
+
+        self.assertIn("Servicio en Sitio", html_field)
+        self.assertNotIn(f"#{order.order_number}", html_field)
+
+        self.assertIn("Taller Interno", html_ws)
+        self.assertIn(f"#{order.order_number}", html_ws)
+        self.assertNotIn("#0001", html_ws)

@@ -117,24 +117,29 @@ def render_service_log_pdf(
 def render_executive_report_pdf(
     organization,
     report_data: dict,
-    logs: list[ServiceLog],
+    logs: list,
     filters_summary: str,
+    channel: str = "ALL",
+    channel_label: str = "Todos (Sitio + Taller)",
     base_url: str | None = None,
 ) -> bytes:
     """Genera el Reporte Ejecutivo en PDF usando WeasyPrint."""
     pdf_footer_left = escape_css_string(
-        f"{organization.name} · Reporte Ejecutivo · Servicio en Sitio (Bitácoras) · TRAZIX"
+        f"{organization.name} · Reporte Ejecutivo · {channel_label} · TRAZIX"
     )
     context = {
         "org": organization,
         "org_logo_uri": _field_file_uri(organization.logo),
         "generated_at": timezone.localtime(timezone.now()),
         "filters_summary": filters_summary,
+        "channel": channel,
+        "channel_label": channel_label,
         "summary": report_data["summary"],
         "by_service_type": report_data["by_service_type"],
+        "by_workshop_status": report_data.get("by_workshop_status", []),
         "by_technician": report_data["by_technician"],
         "by_client": report_data["by_client"],
-        "logs": logs,
+        "records": logs,
         "pdf_footer_left": pdf_footer_left,
     }
     html_string = render_to_string("reports/executive_report_pdf.html", context)

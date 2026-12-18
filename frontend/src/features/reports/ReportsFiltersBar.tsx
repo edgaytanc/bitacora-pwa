@@ -1,12 +1,18 @@
-import { AlertTriangle, ArrowLeftRight, Calendar, Filter } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Calendar, Filter, Layers } from 'lucide-react';
 import {
+  EXECUTIVE_CHANNEL_LABELS,
   LOG_STATUS_LABELS,
   SERVICE_TYPE_LABELS,
+  type ExecutiveReportChannel,
   type ExecutiveReportFilters,
   type LogStatus,
   type ServiceType,
 } from '../../types';
-import { REPORT_LOG_STATUSES, REPORT_SERVICE_TYPES } from './offlineReportAggregator';
+import {
+  REPORT_CHANNELS,
+  REPORT_LOG_STATUSES,
+  REPORT_SERVICE_TYPES,
+} from './offlineReportAggregator';
 import type { ClientOption, DatePresetId, DatePresetOption, TechnicianOption } from './types';
 
 interface ReportsFiltersBarProps {
@@ -47,6 +53,9 @@ export function ReportsFiltersBar({
   onClearFilters,
   onRetryTechnicians,
 }: ReportsFiltersBarProps) {
+  const activeChannel: ExecutiveReportChannel = filters.channel || 'ALL';
+  const isWorkshopOnly = activeChannel === 'WORKSHOP';
+
   return (
     <section className="surface-card space-y-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -65,30 +74,63 @@ export function ReportsFiltersBar({
         )}
       </div>
 
-      {/* Presets rápidos de periodo en zona horaria local */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-rule pb-3">
-        <span className="mr-1 inline-flex items-center gap-1 text-xs text-muted">
-          <Calendar className="h-3.5 w-3.5" />
-          <span>Periodo rápido:</span>
-        </span>
-        {datePresets.map((preset) => {
-          const isActive = activePreset === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              aria-pressed={isActive}
-              onClick={() => onApplyDatePreset(preset.id)}
-              className={`min-h-[44px] rounded-pill border px-3 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] sm:px-2.5 ${
-                isActive
-                  ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-rule bg-paper-3 text-ink-2 hover:border-rule-2 hover:text-ink'
-              }`}
-            >
-              {preset.label}
-            </button>
-          );
-        })}
+      {/* Selector segmentado de canal + presets rápidos de periodo */}
+      <div className="flex flex-col gap-3 border-b border-rule pb-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 text-xs text-muted">
+            <Layers className="h-3.5 w-3.5" />
+            <span>Canal:</span>
+          </span>
+          <div
+            role="group"
+            aria-label="Canal de servicio"
+            className="inline-grid w-full grid-cols-3 rounded-pill border border-rule bg-paper-3 p-0.5 sm:inline-flex sm:w-auto"
+          >
+            {REPORT_CHANNELS.map((ch) => {
+              const isSelected = activeChannel === ch;
+              return (
+                <button
+                  key={ch}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onFilterChange('channel', ch)}
+                  className={`min-h-[40px] rounded-[4px] px-3 text-xs font-medium transition-colors duration-micro focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-[30px] sm:px-3 ${
+                    isSelected
+                      ? 'border border-rule-2 bg-paper-2 text-ink'
+                      : 'border border-transparent text-muted hover:text-ink'
+                  }`}
+                >
+                  {EXECUTIVE_CHANNEL_LABELS[ch]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 inline-flex items-center gap-1 text-xs text-muted">
+            <Calendar className="h-3.5 w-3.5" />
+            <span>Periodo rápido:</span>
+          </span>
+          {datePresets.map((preset) => {
+            const isActive = activePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => onApplyDatePreset(preset.id)}
+                className={`min-h-[44px] rounded-pill border px-3 text-xs font-medium transition-colors duration-micro sm:min-h-[32px] sm:px-2.5 ${
+                  isActive
+                    ? 'border-accent bg-accent-soft text-accent'
+                    : 'border-rule bg-paper-3 text-ink-2 hover:border-rule-2 hover:text-ink'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
@@ -185,15 +227,16 @@ export function ReportsFiltersBar({
 
         <div>
           <label htmlFor="rep-status" className="mb-1 block text-xs text-muted">
-            Estado
+            Estado (En sitio)
           </label>
           <select
             id="rep-status"
             value={filters.status || ''}
+            disabled={isWorkshopOnly}
             onChange={(e) => onFilterChange('status', (e.target.value as LogStatus | '') || '')}
-            className="field-input text-base sm:text-xs"
+            className="field-input text-base disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs"
           >
-            <option value="">Todos los estados</option>
+            <option value="">{isWorkshopOnly ? 'Aplica solo en sitio' : 'Todos los estados'}</option>
             {REPORT_LOG_STATUSES.map((st) => (
               <option key={st} value={st}>
                 {LOG_STATUS_LABELS[st]}
@@ -209,12 +252,13 @@ export function ReportsFiltersBar({
           <select
             id="rep-service-type"
             value={filters.service_type || ''}
+            disabled={isWorkshopOnly}
             onChange={(e) =>
               onFilterChange('service_type', (e.target.value as ServiceType | '') || '')
             }
-            className="field-input text-base sm:text-xs"
+            className="field-input text-base disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs"
           >
-            <option value="">Todos los tipos</option>
+            <option value="">{isWorkshopOnly ? 'Aplica solo en sitio' : 'Todos los tipos'}</option>
             {REPORT_SERVICE_TYPES.map((st) => (
               <option key={st} value={st}>
                 {SERVICE_TYPE_LABELS[st]}

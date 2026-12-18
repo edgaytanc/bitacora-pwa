@@ -33,7 +33,7 @@ export function StatusBreakdownBar({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex max-w-none items-center gap-2 text-sm font-medium text-ink">
           <Layers className="h-4 w-4 shrink-0 text-muted" />
-          <span>Distribución por Estado</span>
+          <span>Distribución por Estado (En sitio)</span>
         </h2>
         <span className="text-xs text-muted">
           Toca un estado para filtrar el reporte

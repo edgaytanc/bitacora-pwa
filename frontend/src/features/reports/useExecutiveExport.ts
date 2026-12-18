@@ -11,14 +11,14 @@ import type { ReportFeedback } from './types';
 interface UseExecutiveExportParams {
   isOnline: boolean;
   isDateRangeInvalid: boolean;
-  totalLogs: number;
+  totalServices: number;
   filters: ExecutiveReportFilters;
 }
 
 export function useExecutiveExport({
   isOnline,
   isDateRangeInvalid,
-  totalLogs,
+  totalServices,
   filters,
 }: UseExecutiveExportParams) {
   const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null);
@@ -73,10 +73,10 @@ export function useExecutiveExport({
         return;
       }
 
-      if (totalLogs === 0) {
+      if (totalServices === 0) {
         setExportFeedback({
           type: 'err',
-          text: 'No hay bitácoras para exportar con los filtros actuales.',
+          text: 'No hay registros para exportar con los filtros actuales.',
         });
         return;
       }
@@ -129,7 +129,7 @@ export function useExecutiveExport({
         setExporting(null);
       }
     },
-    [isOnline, isDateRangeInvalid, totalLogs, filters, scheduleObjectUrlRevoke]
+    [isOnline, isDateRangeInvalid, totalServices, filters, scheduleObjectUrlRevoke]
   );
 
   const clearExportFeedback = useCallback(() => {

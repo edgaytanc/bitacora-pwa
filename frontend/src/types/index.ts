@@ -1,3 +1,5 @@
+import type { WorkshopStatus } from './workshop';
+
 export type UserRole = 'ADMIN' | 'TECHNICIAN' | 'RECEPTION';
 
 export interface Organization {
@@ -137,7 +139,16 @@ export interface ServiceAssignmentPayload {
   status?: AssignmentStatus;
 }
 
+export type ExecutiveReportChannel = 'ALL' | 'FIELD' | 'WORKSHOP';
+
+export const EXECUTIVE_CHANNEL_LABELS: Record<ExecutiveReportChannel, string> = {
+  ALL: 'Todos',
+  FIELD: 'En sitio',
+  WORKSHOP: 'Taller',
+};
+
 export interface ExecutiveReportFilters {
+  channel?: ExecutiveReportChannel;
   date_from?: string;
   date_to?: string;
   technician?: string;
@@ -158,16 +169,29 @@ export interface ExecutiveReportSummary {
   active_clients_count: number;
   clients_served_count: number;
   technicians_active_count: number;
+  total_services: number;
+  field_logs_count: number;
+  workshop_orders_count: number;
+  workshop_delivered_count: number;
+  workshop_open_count?: number;
+  workshop_urgent_count: number;
+  workshop_total_amount: string;
+  workshop_delivered_amount: string;
 }
 
 export interface ExecutiveTechnicianRow {
   technician_id: string;
   username: string;
   technician_name: string;
+  total_count: number;
+  field_count: number;
+  workshop_count: number;
+  workshop_delivered_count: number;
   total_logs: number;
   closed_or_signed: number;
   open_or_pending: number;
   completion_rate: number;
+  last_service_at?: string | null;
   last_activity: string | null;
 }
 
@@ -175,6 +199,12 @@ export interface ExecutiveClientRow {
   client_id: string;
   client_name: string;
   is_active: boolean;
+  total_count: number;
+  field_count: number;
+  workshop_count: number;
+  workshop_delivered_count?: number;
+  workshop_amount: string;
+  last_service_at: string | null;
   total_logs: number;
   closed_or_signed: number;
   open_or_pending: number;
@@ -197,6 +227,14 @@ export interface ExecutiveStatusRow {
   percentage: number;
 }
 
+export interface ExecutiveWorkshopStatusRow {
+  status: WorkshopStatus;
+  label: string;
+  count: number;
+  amount?: string;
+  percentage: number;
+}
+
 export interface ExecutiveReportResponse {
   organization: {
     id: string;
@@ -210,6 +248,7 @@ export interface ExecutiveReportResponse {
   by_client: ExecutiveClientRow[];
   by_service_type: ExecutiveServiceTypeRow[];
   by_status: ExecutiveStatusRow[];
+  by_workshop_status: ExecutiveWorkshopStatusRow[];
 }
 
 export type ServiceType = 'PREVENTIVE' | 'CORRECTIVE' | 'INSTALLATION' | 'SURVEY';
